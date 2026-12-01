@@ -1,16 +1,19 @@
+// @ts-check
 // World Capitals (formerly Capital Atlas; the folder and saved-progress id stay capital-atlas): learn the capital of every country on a 3D globe or a flat map.
 // Built like Bone Atlas: Study, Practice and Test, by region, with two kinds of question
 // (click the country for a capital, or type the capital of a highlighted country).
 // The same page code runs World Countries (country-atlas/) and World Flags (flag-atlas/): each page
 // says which with <html data-subject="…">, and what differs between them is in subjects.js.
-// There's also a hidden Images mode (press I, or open the page with #images): Study with your own
-// pictures pasted onto countries as memory hooks. See "image mode" below.
+// There's also Images mode (press I, listed last in the Keys window, or open the page with #images): Study with
+// your own pictures pasted onto countries as memory hooks. See "image mode" below. (States & Provinces has the same
+// for its regions.)
 // The map is drawn on two canvases: `map` (land and sea, redrawn when the view moves) and
 // `fx` (highlights, capital dots, flashes; cheap to redraw every frame).
 import {
 	geoOrthographic, geoNaturalEarth1, geoPath, geoGraticule10, geoContains, geoBounds, geoCentroid, geoDistance, geoArea, feature,
 } from './geo.js';
 import { norm, subjectFor, makeChecker, flagUrl } from './subjects.js';
+import { GLOBE, seaFill, drawGlow, drawShade } from './globe.js';
 import { EN, t, useLanguage, lang, locale, nameOf, capitalOf, placeName, waterName } from './text.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +29,17 @@ const DATA = new URL('data/', import.meta.url).href;
 
 /* ---------------- storage (per-browser, optional) ---------------- */
 const store = window.SiteProgress ? window.SiteProgress.tool(S.tool) : { get: (k, d) => d, set() {} };
+
+/* ---------------- sound ---------------- */
+// The site's sounds (/js/sound.js): Glass, quick, the 3D atlases' bells made for rounds of a hundred quick answers.
+// On or off is the visitor's, for every tool: the Sound switch in the settings, or M. A right answer is heard a
+// little from the side of the map its country is on. Nothing for typing, dragging or zooming in and out.
+const sound = window.SiteSound ? window.SiteSound.kit('glass-quick') : { play() {} };
+const soundOn = () => !!window.SiteSound && window.SiteSound.on;
+function panFor(c) {
+	const pt = proj && projectPoint(proj, [c.lon, c.lat]), f = free();
+	return pt ? Math.max(-1, Math.min(1, (pt[0] - f.cx) / (f.fw / 2))) * 0.6 : 0;
+}
 
 /* ---------------- regions and places to zoom to ---------------- */
 const REGIONS = [
@@ -153,27 +167,68 @@ const regionLabel = (k = state.region) => regionName(k);
 
 /* ---------------- typed answers ---------------- */
 // checkAnswer(c, typed, { strict, keepSecret }), made when the countries have loaded (subjects.js)
+/** @type {(c: any, typed: string, opts?: { strict?: boolean, keepSecret?: boolean }) => any} */
 let checkAnswer = () => ({ ok: false, msg: '' });
 
 /* ---------------- layout: the area the panels leave free ---------------- */
 const layout = { w: 1, h: 1, left: 0, right: 0, top: 0, bottom: 0 };
 const narrow = () => window.innerWidth <= 900;
+const FADE_TOP = 0.5; // (how long the dark bar's fade is at the top, as a share of its length under the map)
 function measureInsets() {
 	const w = window.innerWidth, h = window.innerHeight, wide = w > 900;
 	if (spin.on) return { w, h, top: 0, bottom: 0, left: 0, right: 0 }; // the spinning globe has the whole screen
 	const vis = (el) => el && !el.hidden && el.offsetParent !== null;
-	let top = 0, bottom = 0, left = 0, right = 0;
-	for (const id of ['prompt', 'stats'].concat(wide ? [] : ['rail'])) {
+	let top = 0, bottom = 0, panel = 0, side = 0, panelLeft = false;
+	const under = wide && card.place === 'bottom' && vis($('prompt')); // (Preferences: the name under the map, no card)
+	for (const id of (under ? [] : ['prompt']).concat(['stats'], wide ? [] : ['rail'])) {
 		const el = $(id);
 		if (vis(el)) top = Math.max(top, el.getBoundingClientRect().bottom + 6);
 	}
 	// the dock row: the same space whichever buttons it shows, so the map doesn't move between modes
 	if (!state.clean) bottom = h - document.querySelector('.dock').getBoundingClientRect().bottom + 44;
+	if (under) bottom = Math.max(bottom, h - $('prompt').getBoundingClientRect().top + 6);
+	// (Gradient: the name stands on a dark bar that fades into the map. Under the map it fades in over a third of the window's
+	// height, down to the top of the name; at the top it is dark down to the foot of the name and of what hangs
+	// under it, and fades out over a shorter run, so the top of the map stays clear)
+	placeFade(under);
+	// the settings panel and the regions column, on whichever side they are (they swap in a right-to-left language)
+	const room = (r) => (r.left + r.right < w ? r.right + 8 : w - r.left + 8);
 	if (wide && !state.clean) {
-		if (vis($('panel'))) right = w - $('panel').getBoundingClientRect().left + 8;
-		for (const id of ['rail', 'viewCard']) if (vis($(id))) left = Math.max(left, $(id).getBoundingClientRect().right + 8);
+		if (vis($('panel'))) {
+			const r = $('panel').getBoundingClientRect();
+			panelLeft = r.left + r.right < w;
+			panel = room(r);
+		}
+		for (const id of ['rail', 'viewCard']) if (vis($(id))) side = Math.max(side, room($(id).getBoundingClientRect()));
 	}
-	return { w, h, top: Math.min(top, h * 0.45), bottom: Math.min(bottom, h * 0.3), left: Math.min(left, w * 0.3), right: Math.min(right, w * 0.35) };
+	panel = Math.min(panel, w * 0.35);
+	side = Math.min(side, w * 0.3);
+	return { w, h, top: Math.min(top, h * 0.45), bottom: Math.min(bottom, h * 0.3), left: panelLeft ? panel : side, right: panelLeft ? side : panel };
+}
+function placeFade(under) {
+	const vis = (el) => el && !el.hidden && el.offsetParent !== null;
+	const run = Math.round(Math.min(520, Math.max(240, window.innerHeight * 0.36))), short = Math.round(run * FADE_TOP);
+	const p = $('prompt').getBoundingClientRect(), more = $('pMore');
+	const foot = vis(more) ? Math.max(p.bottom, more.getBoundingClientRect().bottom) : p.bottom;
+	card.fade.hidden = !vis($('prompt'));
+	card.fade.style.setProperty('--run', (under ? run : short) + 'px');
+	card.fade.style.top = under ? Math.round(p.top - run) + 'px' : '';
+	card.fade.style.height = under ? '' : Math.round(foot + short) + 'px';
+}
+// Previous and Next stand outside the name card, beside it, where there is room between it and the columns either
+// side; where there isn't (a narrower window, a bigger card), inside its edges.
+function fitFlanks() {
+	const body = document.body;
+	body.classList.remove('flank-in');
+	if (narrow() || state.clean) return;
+	const c = $('prompt').getBoundingClientRect();
+	const near = ['rail', 'viewCard', 'panel'].some((id) => {
+		const el = $(id);
+		if (!el || el.hidden || el.offsetParent === null) return false;
+		const r = el.getBoundingClientRect();
+		return (r.right <= c.left ? c.left - r.right : r.left >= c.right ? r.left - c.right : 0) < 60;
+	});
+	body.classList.toggle('flank-in', near);
 }
 function free() {
 	const x0 = layout.left, x1 = layout.w - layout.right, y0 = layout.top, y1 = layout.h - layout.bottom;
@@ -408,31 +463,32 @@ let dpr = 1, baseDirty = true, raf = 0, drawnFeats = null, slowDevice = false;
 // (the code's own time is what sets slowDevice). Once seen it stays, as it's the device, not the moment.
 // States & Provinces does the same (state-atlas/js/map.js).
 let laggy = false, lagFrames = 0, lastFrame = 0;
+// (the globe's own look, shared with States & Provinces, is GLOBE in globe.js)
 const COL = {
-	inScope: '#c6bba2',
-	outScope: '#4b585f',
-	territory: '#384449',
-	okTint: '#86c39a',
-	badTint: '#d08a7c',
-	closeTint: '#e2c35c', // Easy typing: right but misspelled (half a point)
+	inScope: GLOBE.land,
+	outScope: GLOBE.other,
+	territory: GLOBE.territory,
+	okTint: GLOBE.okTint,
+	badTint: GLOBE.badTint,
+	closeTint: GLOBE.closeTint, // Easy typing: right but misspelled (half a point)
 	close: '#f5d04e',
-	border: 'rgba(9, 14, 19, 0.9)',
-	grat: 'rgba(111, 208, 232, 0.08)',
-	target: '#6fd0e8',
+	border: GLOBE.border,
+	grat: GLOBE.grat,
+	target: GLOBE.target,
 	ok: '#5fd39a',
 	bad: '#ff7a6b',
-	hover: 'rgba(255, 250, 238, 0.32)',
+	hover: GLOBE.hover,
 	dot: '#101b24',
-	ring: '#ecdec2',
-	lake: '#1d4560',
-	lakeEdge: 'rgba(9, 14, 19, 0.55)',
-	river: 'rgba(74, 146, 190, 0.8)',
+	ring: GLOBE.ring,
+	lake: GLOBE.lake,
+	lakeEdge: GLOBE.lakeEdge,
+	river: GLOBE.river,
 	label: '#a9dcf3',
 	labelHalo: 'rgba(8, 15, 21, 0.82)',
 	oceanLabel: 'rgba(169, 220, 243, 0.62)',
-	pinEdge: 'rgba(8, 15, 21, 0.85)', // dark outline round an image icon, so it stands off the land
-	pinRing: 'rgba(236, 222, 194, 0.9)',
-	pinEmpty: 'rgba(10, 15, 20, 0.55)', // the dashed square where the selected country's image will go
+	pinEdge: GLOBE.pinEdge, // dark outline round an image icon, so it stands off the land
+	pinRing: GLOBE.pinRing,
+	pinEmpty: GLOBE.pinEmpty, // the dashed square where the selected country's image will go
 };
 function sizeCanvases() {
 	dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -500,28 +556,13 @@ function drawBase() {
 	// sea
 	ctx.beginPath();
 	path(SPHERE);
-	if (globe) {
-		const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
-		g.addColorStop(0, '#1a3142');
-		g.addColorStop(1, '#0b1820');
-		ctx.fillStyle = g;
-	} else ctx.fillStyle = '#10202b';
+	ctx.fillStyle = globe ? seaFill(ctx, cx, cy, R) : GLOBE.flatSea;
 	ctx.fill();
-	if (globe) {
-		// a thin atmosphere around the globe
-		const g = ctx.createRadialGradient(cx, cy, R * 0.985, cx, cy, R * 1.07);
-		g.addColorStop(0, 'rgba(111, 208, 232, 0.28)');
-		g.addColorStop(1, 'rgba(111, 208, 232, 0)');
-		ctx.beginPath();
-		ctx.arc(cx, cy, R * 1.07, 0, TAU);
-		ctx.arc(cx, cy, R * 0.985, 0, TAU, true);
-		ctx.fillStyle = g;
-		ctx.fill();
-	}
+	if (globe) drawGlow(ctx, cx, cy, R); // a thin atmosphere around the globe
 	ctx.beginPath();
 	path(GRAT);
 	ctx.strokeStyle = COL.grat;
-	ctx.lineWidth = 0.6;
+	ctx.lineWidth = GLOBE.gratWidth;
 	ctx.stroke();
 	p.precision(0);
 	// land: each country filled on its own (one big combined path is several times slower to fill
@@ -538,16 +579,7 @@ function drawBase() {
 		ctx.stroke();
 	}
 	drawWater(ctx, path, p);
-	if (globe) {
-		// shade toward the rim so it reads as a ball
-		const g = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.35, cx, cy, R);
-		g.addColorStop(0, 'rgba(4, 8, 12, 0)');
-		g.addColorStop(1, 'rgba(4, 8, 12, 0.5)');
-		ctx.beginPath();
-		ctx.arc(cx, cy, R, 0, TAU);
-		ctx.fillStyle = g;
-		ctx.fill();
-	}
+	if (globe) drawShade(ctx, cx, cy, R); // shade toward the rim so it reads as a ball
 	if (moving) {
 		const ms = performance.now() - t0;
 		if (ms > 24 || laggy) slowDevice = true;
@@ -725,7 +757,8 @@ function drawWaterLabels(p) {
 	ctx.lineJoin = 'round';
 	const place = (text, points, size, ocean) => {
 		ctx.font = `italic ${ocean ? 600 : 500} ${size}px ${labelFont}`;
-		if ('letterSpacing' in ctx) ctx.letterSpacing = ocean ? '2px' : '0px';
+		// oceans are spaced out, except in Arabic script, whose letters join
+		if ('letterSpacing' in ctx) ctx.letterSpacing = ocean && !/[\u0600-\u06ff]/.test(text) ? '2px' : '0px';
 		const half = ctx.measureText(text).width / 2 + 2, h = size / 2 + 2;
 		for (const ll of points) {
 			const pt = projectPoint(p, ll);
@@ -975,7 +1008,7 @@ function placeCallout(p) {
 		const h = PIN_SIZES[state.pinSize] / 2 + 6;
 		const clear = ([cx, cy]) => cx > pinPt[0] + h || cx + bw < pinPt[0] - h || cy > pinPt[1] + h || cy + bh < pinPt[1] - h;
 		const fits = ([cx, cy]) => cx >= f.x0 + 4 && cx + bw <= f.x1 - 6 && cy >= f.y0 + 4 && cy + bh <= f.y1 - 4;
-		const spots = [[pt[0] + 22, pt[1] - bh - 18], [pt[0] - 22 - bw, pt[1] - bh - 18], [pt[0] + 22, pt[1] + 18], [pt[0] - 22 - bw, pt[1] + 18]];
+		const spots = /** @type {[number, number][]} */ ([[pt[0] + 22, pt[1] - bh - 18], [pt[0] - 22 - bw, pt[1] - bh - 18], [pt[0] + 22, pt[1] + 18], [pt[0] - 22 - bw, pt[1] + 18]]);
 		const pick = spots.find((s) => fits(s) && clear(s));
 		if (pick) [x, y] = pick;
 	}
@@ -1042,6 +1075,7 @@ function localXY(e) {
 	return [e.clientX - r.left, e.clientY - r.top];
 }
 mapCv.addEventListener('pointerdown', (e) => {
+	closeHelp();
 	mapCv.setPointerCapture(e.pointerId);
 	const [x, y] = localXY(e);
 	pointers.set(e.pointerId, { x, y });
@@ -1204,7 +1238,7 @@ function showCountry(c, forTyping) {
 	flyTo(camForCountry(c));
 }
 
-/* ---------------- image mode (hidden) ---------------- */
+/* ---------------- image mode ---------------- */
 // Study with picture hooks: pick a country, paste an image (from Google Images, say) and it's pinned
 // to the middle of that country as a small square icon, the same size for every country. Turn it on
 // with I or #images; the Mode bar shows "Images" while it's on. Pictures are cropped to a square,
@@ -1623,7 +1657,7 @@ function pinTile(pin, s) {
 }
 function drawPins(ctx, p, selId) {
 	const s = PIN_SIZES[state.pinSize], half = s / 2, r = s * 0.22;
-	const spots = pinSpots(p).sort((a, b) => (a.c.id === selId) - (b.c.id === selId)); // the selected one on top
+	const spots = pinSpots(p).sort((a, b) => Number(a.c.id === selId) - Number(b.c.id === selId)); // the selected one on top
 	pinRects = [];
 	for (const { c, x, y } of spots) {
 		const x0 = x - half, y0 = y - half;
@@ -1695,7 +1729,7 @@ function startSession(onlyIds) {
 	}
 	session = {
 		id: ++sessionSeq, items, queue: items.slice(), total: items.length, done: 0, attempts: 0, correct: 0, streak: 0,
-		start: performance.now(), end: null, current: null, phase: 'ask', everMissed: new Set(), result: new Map(), busy: false,
+		start: performance.now(), end: null, current: null, phase: 'ask', everMissed: new Set(), result: new Map(), busy: false, top: 0, need: new Map(),
 		tried: new Set(),
 	};
 	renderAll();
@@ -1741,12 +1775,15 @@ function showQuestion() {
 	renderPrompt();
 	invalidate();
 }
+// A country's history, per kind of question: [times right, times wrong, how the last one went (1 right, 0 wrong)]
 function recordStat(id, ok) {
 	const hist = store.get('stats', {});
 	const h = hist[statKey(id)] || [0, 0];
 	h[ok ? 0 : 1]++;
+	h[2] = ok ? 1 : 0;
 	hist[statKey(id)] = h;
 	store.set('stats', hist);
+	renderKnow();
 }
 function onMapClick(hit) {
 	if (hit && hit.water) return toast(hit.water.text);
@@ -1771,10 +1808,12 @@ function onMapClick(hit) {
 	if (session.phase === 'reveal') {
 		if (right) {
 			flash(c.id, 'ok');
+			sound.play('found', 0, { pan: panFor(c) });
 			session.busy = true;
 			later(350);
 		} else {
 			flash(c.id, 'bad');
+			sound.play('wrong');
 			toast(quiet() ? t('not_that_glow') : t('that_glow', { name: nameOf(c) }), 'bad');
 		}
 		return;
@@ -1783,6 +1822,7 @@ function onMapClick(hit) {
 	if (right) gotIt(cur);
 	else {
 		flash(c.id, 'bad');
+		sound.play('wrong');
 		// World Capitals says only what the answer was, never the capital of the country you clicked
 		toast(quiet() ? t('not_that') : S.missClick(cur, c), 'bad');
 		missed(cur, true);
@@ -1804,9 +1844,11 @@ function submitAnswer(text) {
 		if (res.ok) {
 			$('answer').value = '';
 			flash(cur.id, 'ok');
+			sound.play('found', 0, { pan: panFor(cur) });
 			session.busy = true;
 			later(350);
 		} else {
+			sound.play('wrong');
 			badInput();
 			toast(t('type_to_go_on', { answer: S.answer(cur) }), 'bad');
 		}
@@ -1818,6 +1860,7 @@ function submitAnswer(text) {
 	else if (typeEasy()) {
 		// Easy: keep guessing; the first wrong guess counts against this country in practice history
 		toast(res.msg, 'bad');
+		sound.play('wrong');
 		badInput();
 		session.streak = 0;
 		pulsePrompt('bad');
@@ -1827,22 +1870,46 @@ function submitAnswer(text) {
 		}
 	} else {
 		toast(res.msg, 'bad');
+		sound.play('wrong');
 		badInput();
 		missed(cur, true);
 	}
 	renderStats();
 }
+// Learn: when a country comes back. One that was missed returns a few questions later and is then owed two right
+// answers, the second a good while after the first, so it is remembered and not just repeated. (Counted in
+// questions; near the end of a round there may be fewer left than that.)
+const BACK_SOON = 3, BACK_LATER = 8;
+const comeBack = (cur, after) => session.queue.splice(Math.min(after, session.queue.length), 0, cur);
+// "You know 41 of 197", under the tool's name: the countries whose last answer was right, in either kind of question.
+// (History from before the last answer was kept: right more often than wrong.) Nothing to say until there is one.
+function renderKnow() {
+	const hist = store.get('stats', {});
+	const knows = (h) => !!h && (h.length > 2 ? h[2] === 1 : h[0] > h[1]);
+	const n = COUNTRIES.filter((c) => knows(hist[`click:${c.id}`]) || knows(hist[`type:${c.id}`])).length;
+	$('know').textContent = t('progress', { n, m: COUNTRIES.length });   // (always there, from nought up: nothing appears as answers come in)
+}
 // close: right, but misspelled (Easy typing). It turns yellow and scores half a point.
 function gotIt(cur, note, close = false) {
 	session.correct += close ? 0.5 : 1;
 	session.streak++;
-	session.done++;
+	if (session.streak > session.top) session.top = session.streak;
+	// (Learn: a country that was missed is owed two right answers)
+	const owed = state.mode === 'practice' ? (session.need.get(cur.id) || 1) - 1 : 0;
+	if (owed > 0) {
+		session.need.set(cur.id, owed);
+		comeBack(cur, BACK_LATER);
+	} else {
+		session.need.delete(cur.id);
+		session.done++;
+	}
 	recordStat(cur.id, true);
 	session.result.set(cur.id, session.everMissed.has(cur.id) ? 'bad' : close ? 'close' : 'ok');
 	flash(cur.id, close ? 'close' : 'ok');
 	pulsePrompt(close ? 'close' : 'ok');
+	sound.play(close ? 'close' : 'correct', session.streak, { pan: panFor(cur) });
 	if (note) toast(note, close ? 'close' : 'ok');
-	else if (quiet()) toast('Correct.', 'ok');
+	else if (quiet()) toast(t('correct_short'), 'ok');
 	else if (state.format === 'click') toast(t('correct_that', { name: nameOf(cur) }), 'ok');
 	session.busy = true;
 	renderPrompt();
@@ -1864,8 +1931,9 @@ function missed(cur, answered) {
 		later(answered ? 1100 : 700);
 		return;
 	}
-	// practice: show it, make you answer it, and bring it back a few questions later
-	session.queue.splice(Math.min(3, session.queue.length), 0, cur);
+	// practice: show it, make you answer it, and bring it back a few questions later; it is then owed two right answers
+	session.need.set(cur.id, 2);
+	comeBack(cur, BACK_SOON);
 	session.phase = 'reveal';
 	if (state.format === 'click') calloutFor(cur);
 	showCountry(cur, state.format === 'type');
@@ -1880,13 +1948,15 @@ function skip() {
 		return;
 	}
 	session.attempts++;
+	sound.play('skip');
 	if (state.format === 'type') toast(S.fact(session.current));
 	else if (state.mode === 'test' && !quiet()) toast(t('it_was', { name: nameOf(session.current) }));
 	missed(session.current, false);
 	renderStats();
 }
-function bestKey() {
-	return `${state.mode}|${state.format}|${state.level}|${state.region}`;
+// (mode: the mode whose best is wanted; Explore has none of its own and shows the test's)
+function bestKey(mode = state.mode) {
+	return `${mode}|${state.format}|${state.level}|${state.region}`;
 }
 function finishSession() {
 	session.end = performance.now();
@@ -1904,11 +1974,22 @@ function finishSession() {
 	if (!prev || scoreNow > prev.score || (scoreNow === prev.score && ms < prev.ms)) {
 		all[bestKey()] = { score: scoreNow, total: session.total, ms };
 		store.set('best', all);
+		if (prev) setTimeout(() => sound.play('best'), 420); // (a best beaten, not the first result here)
 	}
+	// the end of a round sounds better the better it went: nothing missed, two thirds or more, or less
+	if (session.total) sound.play('finish', scoreNow === session.total ? 'perfect' : scoreNow >= (session.total * 2) / 3 ? 'good' : 'rough');
 	const missedIds = session.items.filter((c) => session.everMissed.has(c.id)).map((c) => c.id);
 	const status = new Map(session.items.map((c) => [c.id, statusOfItem(c)]));
 	const count = (st) => session.items.filter((c) => status.get(c.id) === st).length;
 	review = { status, score: scoreNow, ok: count('ok'), close: closeCount, bad: count('bad'), acc, ms, best: all[bestKey()], missedIds };
+	// The result stands under the name (no card over the map, which is now coloured by how it went): the score, the
+	// time, the accuracy and the longest streak, and whether a best was beaten (not the first result here).
+	$('rScore').textContent = fmtScore(review.score);
+	$('rTotal').textContent = `/ ${session.total}`;
+	$('rTime').textContent = fmtTime(ms);
+	$('rAcc').textContent = acc + '%';
+	$('rStreak').textContent = session.top || 0;
+	$('rBest').hidden = !(prev && review.best.ms === ms && review.best.score === scoreNow);
 	$('rOk').textContent = review.ok;
 	$('rClose').textContent = review.close;
 	$('rCloseKey').hidden = !review.close;
@@ -1917,9 +1998,10 @@ function finishSession() {
 	$('rBadLabel').textContent = typeEasy() ? t('r_gave_up') : state.mode === 'test' ? t('r_missed') : t('r_needed_help');
 	$('rPractice').hidden = !missedIds.length;
 	renderAll();
-	$('sTime').textContent = fmtTime(ms);
 	frameRegion();
 }
+
+const fmtScore = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1)); // (a misspelled answer scores half)
 function clearReview() {
 	if (!review) return;
 	review = null;
@@ -2035,6 +2117,13 @@ function renderPromptText() {
 	const reg = regionLabel();
 	$('review').hidden = !review;
 	$('pBarWrap').classList.toggle('is-off', !!review);
+	// While a result shows, its numbers are in the result block: the name's own lines make way (.prompt.is-review), and
+	// the score boxes go back to nothing, greyed out as in Explore (on a phone, where they sit right under the result,
+	// they go: body.reviewing).
+	pr.classList.toggle('is-review', !!review);
+	document.body.classList.toggle('reviewing', !!review);
+	if (!review) $('rBest').hidden = true;
+	$('stats').classList.toggle('is-off', state.mode === 'study' || !!review);
 	renderDock();
 	renderPinBar();
 	if (state.mode === 'study') {
@@ -2048,7 +2137,7 @@ function renderPromptText() {
 		$('pEyebrow').textContent = `${state.pins ? 'Images' : t('mode_study')} · ${reg}`;
 		if (study.cleared) {
 			setName(t('pick_country'));
-			$('pMeta').textContent = t('study_meta_all', { n: study.items.length });
+			$('pMeta').textContent = t('study_meta_all', { n: study.items.length }).split(' · ')[0]; // (how many, without the instruction)
 			setTip('');
 			return;
 		}
@@ -2057,7 +2146,7 @@ function renderPromptText() {
 		if (state.pins) {
 			const have = study.items.filter((x) => PINS.has(x.id)).length;
 			$('pMeta').textContent = `${study.index + 1} of ${study.items.length} · ${have} with images${narrow() ? '' : ` · ${PASTE_KEY} pastes onto this one`}`;
-		} else $('pMeta').textContent = t('study_meta', { i: study.index + 1, n: study.items.length });
+		} else $('pMeta').textContent = t('n_of_n', { a: study.index + 1, n: study.items.length });
 		setTip(st.tip);
 		$('pBar').style.width = ((100 * (study.index + 1)) / study.items.length).toFixed(1) + '%';
 		return;
@@ -2071,9 +2160,7 @@ function renderPromptText() {
 		return;
 	}
 	if (review) {
-		$('pEyebrow').textContent = `${state.mode === 'test' ? t('test_complete') : t('set_learned')} · ${reg}`;
-		setName(`${review.score} / ${session.total}`);
-		$('pMeta').textContent = t('review_meta', { acc: review.acc, time: fmtTime(review.ms), best: review.best.score, total: review.best.total });
+		$('pEyebrow').textContent = `${state.mode === 'test' ? t('test_complete') : t('set_learned')} · ${reg}`; // (the rest is the result block: #review)
 		return;
 	}
 	const cur = session.current;
@@ -2100,7 +2187,7 @@ function pulsePrompt(kind) {
 	promptTimer = setTimeout(() => pr.classList.remove('is-ok', 'is-bad', 'is-close'), 600);
 }
 function renderStats() {
-	const s = session;
+	const s = review ? null : session; // (a finished round's numbers are in the result block)
 	$('sAcc').textContent = s && s.attempts ? Math.round((100 * s.correct) / s.attempts) + '%' : '–';
 	$('sStreak').textContent = s ? s.streak : 0;
 	if (!s) $('sTime').textContent = '0:00';
@@ -2112,6 +2199,7 @@ function renderRail() {
 	const title = document.createElement('div');
 	title.className = 'rail-title';
 	title.textContent = t('rail_title');
+	/** @type {HTMLElement[]} */
 	const kids = [title];
 	const button = (r, sub) => {
 		const b = document.createElement('button');
@@ -2122,7 +2210,7 @@ function renderRail() {
 		const l = document.createElement('span');
 		l.textContent = regionName(r.key);
 		const n = document.createElement('em');
-		n.textContent = COUNTRIES.filter((c) => inRegion(c, r.key)).length;
+		n.textContent = String(COUNTRIES.filter((c) => inRegion(c, r.key)).length);
 		b.append(l, n);
 		return b;
 	};
@@ -2172,54 +2260,76 @@ $('zoomGrid').addEventListener('click', (e) => {
 	const b = e.target.closest('[data-area]');
 	if (!b) return;
 	frameArea(b.dataset.area);
+	sound.play('zoom');
 	closeViewSheetOnPhone();
 });
-// the hints under each setting, in the language in use
+// what each setting does, in the language in use: shown by its "?" (helpParts)
 const MODE_HINT = { study: () => S.hint('study'), practice: () => t('hint_practice'), test: () => t('hint_test') };
 const FORMAT_HINT = { click: () => S.hint('click'), type: () => S.hint('type') };
 function renderSegs() {
 	$('imagesModeBtn').hidden = !state.pins; // the hidden mode shows up in the bar only while it's on
-	for (const [id, v] of [['modeSeg', state.pins ? 'images' : state.mode], ['formatSeg', state.format], ['viewSeg', state.view]]) {
+	for (const [id, v] of [['modeSeg', state.pins ? 'images' : state.mode], ['formatSeg', state.format], ['viewSeg', state.view], ['soundSeg', soundOn() ? 'on' : 'off'], ['levelSeg', state.level]]) {
 		for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === v));
 	}
-	$('modeHint').textContent = state.pins
-		? `Pick a country, then paste a picture onto it (${PASTE_KEY}), upload one, or drag one onto the country. Pictures stay in this browser only. I turns this mode off.`
-		: MODE_HINT[state.mode]();
-	$('formatHint').textContent = FORMAT_HINT[state.format]();
-	for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === state.level));
-	$('levelHint').textContent = LEVEL_HINT[state.format][state.level]();
-	$('levelBox').hidden = state.mode === 'study';
-	$('searchBox').hidden = state.mode !== 'study';
+	// the same rows in every mode: in Explore the difficulty is greyed out, not taken away
+	const study = state.mode === 'study';
+	$('levelBox').classList.toggle('is-off', study);
+	for (const b of $('levelSeg').querySelectorAll('button')) b.disabled = study;
+	// (finding a country by name is Explore's: in a question it would give the answer away)
+	$('searchBox').classList.toggle('is-off', !study);
+	$('search').disabled = !study;
+	if (!study && $('search').value) {
+		$('search').value = '';
+		$('searchList').replaceChildren();
+	}
+	$('stats').classList.toggle('is-off', study || !!review); // (the score stays where it is in Explore, greyed out; and while a result shows)
+	for (const b of $('placeSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === card.place));
+	for (const b of $('styleSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === card.style));
+	closeHelp();
 	renderDock();
-	$('keysHint').innerHTML = t('keys');
 }
+// The Sound switch (#soundSeg, and M): on or off for every tool on the site (/js/sound.js). Turned on, it says so.
+function setSound(on, say) {
+	if (!window.SiteSound || on === window.SiteSound.on) return;
+	window.SiteSound.setOn(on);
+	if (on) sound.play('mode');
+	renderSegs();
+	if (say) toast(`${t('sound_title')}: ${t(on ? 'on' : 'off')}`);
+}
+$('soundBox').hidden = !window.SiteSound; // (a copy of the page without /js/sound.js)
+$('soundSeg').addEventListener('click', (e) => {
+	const b = e.target.closest('button[data-v]');
+	if (b) setSound(b.dataset.v === 'on');
+});
 const LEVEL_HINT = {
 	click: { easy: () => t('hint_click_easy'), hard: () => t('hint_click_hard') },
 	type: { easy: () => t('hint_type_easy'), hard: () => S.hint('type_hard') },
 };
-// Bottom buttons: Previous / Next in Study; Back / Skip / Give up for Easy typing; Show me (or Skip) otherwise
+// Explore: Previous / Next stand beside the name card. Under the map: Back / Skip / Give up for Easy typing; Show me
+// (or Skip) otherwise.
 function renderDock() {
 	const study = state.mode === 'study', nav = typeEasy() && !review;
-	$('prevBtn').hidden = !(study || nav);
-	$('nextBtn').hidden = !(study || nav);
-	$('prevBtn').textContent = '← ' + (nav ? t('back') : t('prev'));
-	$('nextBtn').textContent = (nav ? t('skip') : t('next')) + ' →';
+	$('prevBtn').hidden = $('nextBtn').hidden = !study;
+	$('prompt').classList.toggle('stepping', study);
+	$('backBtn').hidden = $('fwdBtn').hidden = !nav;
+	// right to left, the two swap sides, and each arrow points out from its own side (the keys stay ← back, → on)
+	const rtl = document.documentElement.dir === 'rtl';
+	$('backBtn').textContent = (rtl ? '→ ' : '← ') + t('back');
+	$('fwdBtn').textContent = t('skip') + (rtl ? ' ←' : ' →');
 	$('giveUpBtn').hidden = !nav;
 	$('skipBtn').hidden = study || nav || !!review;
 	$('skipBtn').textContent = state.mode === 'test' ? t('skip') : t('show_me');
 }
 function renderBest() {
-	const el = $('best');
-	if (state.mode === 'study') {
-		el.textContent = '';
-		return;
-	}
-	const b = store.get('best', {})[bestKey()];
+	// Learn and Test: the best here in that mode. Explore: the best test here, so going through the regions shows
+	// where there is one to beat and where none has been taken.
+	const el = $('best'), study = state.mode === 'study';
+	const b = store.get('best', {})[bestKey(study ? 'test' : state.mode)];
 	if (!b) {
-		el.textContent = t('no_best');
+		el.textContent = t(study ? 'best_test_none' : 'no_best');
 		return;
 	}
-	el.innerHTML = t('best_here', { score: b.score, total: b.total, time: fmtTime(b.ms) });
+	el.innerHTML = t(study ? 'best_test' : 'best_here', { score: b.score, total: b.total, time: fmtTime(b.ms) });
 }
 function renderAll() {
 	renderSegs();
@@ -2229,6 +2339,7 @@ function renderAll() {
 	invalidate();
 }
 function setMode(m, restart = true) {
+	sound.play('mode');
 	state.mode = m;
 	store.set('mode', m);
 	if (m !== 'study' && state.pins) {
@@ -2240,6 +2351,7 @@ function setMode(m, restart = true) {
 	if (restart) startSession();
 }
 function setFormat(f) {
+	sound.play('mode');
 	state.format = f;
 	store.set('format', f);
 	renderSegs();
@@ -2273,17 +2385,24 @@ $('formatSeg').addEventListener('click', (e) => {
 });
 $('viewSeg').addEventListener('click', (e) => {
 	const b = e.target.closest('button[data-v]');
-	if (b) setView(b.dataset.v);
+	if (b && b.dataset.v !== state.view) {
+		setView(b.dataset.v);
+		sound.play('zoom');
+	}
 });
 $('restartBtn').addEventListener('click', () => guardTest('Restarting', () => startSession()));
-$('prevBtn').addEventListener('click', () => (state.mode === 'study' ? studyStep(-1) : moveQuestion(-1)));
-$('nextBtn').addEventListener('click', () => (state.mode === 'study' ? studyStep(1) : moveQuestion(1)));
+$('prevBtn').addEventListener('click', () => studyStep(-1));
+$('nextBtn').addEventListener('click', () => studyStep(1));
+$('backBtn').addEventListener('click', () => moveQuestion(-1));
+$('fwdBtn').addEventListener('click', () => moveQuestion(1));
+
 $('skipBtn').addEventListener('click', skip);
 $('giveUpBtn').addEventListener('click', skip);
 $('levelSeg').addEventListener('click', (e) => {
 	const b = e.target.closest('button[data-v]');
 	if (!b || b.dataset.v === state.level) return;
 	guardTest(t('changing_level'), () => {
+		sound.play('mode');
 		state.level = b.dataset.v;
 		store.set('level', state.level);
 		renderSegs();
@@ -2301,6 +2420,7 @@ $('zoomOutBtn').addEventListener('click', () => {
 });
 $('resetBtn').addEventListener('click', () => {
 	frameRegion();
+	sound.play('zoom');
 	closeViewSheetOnPhone();
 });
 
@@ -2355,23 +2475,177 @@ function toast(msg, kind) {
 }
 
 /* ---------- phones: settings and view are bottom sheets ---------- */
+// One at a time, each from its button under the map. On a desktop both are always there, down the sides.
+const SHEETS = { settings: ['sheet-open', 'settingsBtn'], view: ['view-open', 'viewBtn'] };
+const sheetOpen = (which) => (which ? document.body.classList.contains(SHEETS[which][0]) : Object.values(SHEETS).some(([cls]) => document.body.classList.contains(cls)));
 function setSheet(which) {
-	document.body.classList.toggle('sheet-open', which === 'settings');
-	document.body.classList.toggle('view-open', which === 'view');
+	closeHelp();
+	for (const [k, [cls, btn]] of Object.entries(SHEETS)) {
+		document.body.classList.toggle(cls, which === k);
+		$(btn).setAttribute('aria-expanded', String(which === k));
+	}
 }
+const toggleSheet = (which) => setSheet(sheetOpen(which) ? null : which);
 function closeViewSheetOnPhone() {
 	if (narrow()) setSheet(null);
 }
-$('settingsBtn').addEventListener('click', () => setSheet(document.body.classList.contains('sheet-open') ? null : 'settings'));
-$('viewBtn').addEventListener('click', () => setSheet(document.body.classList.contains('view-open') ? null : 'view'));
+for (const [k, [, btn]] of Object.entries(SHEETS)) $(btn).addEventListener('click', () => toggleSheet(k));
 $('closeSheet').addEventListener('click', () => setSheet(null));
 $('closeView').addEventListener('click', () => setSheet(null));
+
+/* ---------- "?": what a row of the settings, or the modes, does ---------- */
+// The explanation floats beside what it explains, so opening it moves nothing. Each part is a choice of the row and
+// what it does; the one in use is marked.
+let helpFor = null;
+function helpParts(what) {
+	if (what === 'mode') return ['study', 'practice', 'test'].map((m) => [t('mode_' + m), MODE_HINT[m](), m === state.mode]);
+	if (what === 'format') return ['click', 'type'].map((f) => [$('formatSeg').querySelector(`[data-v="${f}"]`).textContent, FORMAT_HINT[f](), f === state.format]);
+	if (what === 'level') return ['easy', 'hard'].map((l) => [t(l), LEVEL_HINT[state.format][l](), l === state.level]);
+	return [];
+}
+function closeHelp() {
+	if (!helpFor) return;
+	helpFor.setAttribute('aria-expanded', 'false');
+	helpFor = null;
+	document.querySelector('.helpbox')?.remove();
+}
+function openHelp(btn) {
+	const same = helpFor === btn;
+	closeHelp();
+	if (same) return;
+	const box = document.createElement('div');
+	box.className = 'helpbox';
+	box.setAttribute('role', 'note');
+	for (const [name, text, now] of helpParts(btn.dataset.help)) {
+		const pEl = document.createElement('p'), b = document.createElement('b');
+		if (now) pEl.className = 'now';
+		b.textContent = name;
+		pEl.append(b, document.createTextNode(text));
+		box.append(pEl);
+	}
+	document.body.append(box);
+	helpFor = btn;
+	btn.setAttribute('aria-expanded', 'true');
+	// beside the panel it is in, on the side with room (a phone, or the modes: above the button, else below)
+	const r = btn.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, W = window.innerWidth, H = window.innerHeight;
+	const host = narrow() ? null : btn.closest('.panel');
+	let x, y;
+	if (host) {
+		const hr = host.getBoundingClientRect();
+		x = hr.left - w - 8 >= 8 ? hr.left - w - 8 : hr.right + 8;
+		y = r.top - 8;
+	} else {
+		x = r.right - w;
+		y = r.top - h - 8 >= 8 ? r.top - h - 8 : r.bottom + 8;
+	}
+	box.style.left = Math.max(8, Math.min(x, W - w - 8)) + 'px';
+	box.style.top = Math.max(8, Math.min(y, H - h - 8)) + 'px';
+}
+document.addEventListener('click', (e) => {
+	const h = e.target.closest('.help');
+	if (h) openHelp(h);
+	else if (helpFor && !e.target.closest('.helpbox')) closeHelp();
+});
+
+/* ---------- Preferences, Keys and the first-visit card (dialogs) ---------- */
+let dialog = null;
+function setDialog(id) {
+	if (dialog) $(dialog).hidden = true;
+	dialog = id || null;
+	if (!dialog) return;
+	closeHelp();
+	if (dialog === 'keys') renderKeys();
+	$(dialog).hidden = false;
+	($(dialog).querySelector('.primary:not([hidden])') || $(dialog).querySelector('.card-x')).focus({ preventScroll: true });
+}
+// The keys: the text is a row of "<kbd>key</kbd> what it does" parts joined by " · " (our own markup, from the text table).
+// Images mode is listed here, last; the hint line under the map leaves it out.
+function renderKeys() {
+	const rows = (t('keys') + (window.SiteSound ? ' · ' + t('keys_sound') : '') + ' · ' + t('keys_images')).split(/\s*·\s*/).filter(Boolean);
+	$('keysList').replaceChildren(...rows.map((html) => {
+		const li = document.createElement('li');
+		li.innerHTML = html;
+		return li;
+	}));
+}
+$('prefsBtn').addEventListener('click', () => setDialog('prefs'));
+$('keysBtn').addEventListener('click', () => setDialog('keys'));
+for (const id of ['prefs', 'keys', 'start']) {
+	$(id).addEventListener('click', (e) => {
+		if (e.target === $(id) || e.target.closest('.card-x')) setDialog(null);
+	});
+}
+// The name card's size and its place, over the map or under it (Preferences): saved with the 3D atlases' (one
+// setting for every atlas on the site). On a phone the place is the top (the keyboard takes the bottom).
+const shared = window.SiteProgress ? window.SiteProgress.tool('atlas-engine') : store;
+// Its style, Card or Gradient ('flat': no card, the name on a dark bar that fades into the map), is saved for the
+// map tools apart from the 3D atlases, which start with Gradient; the map tools start with Card.
+const card = { scale: 1, place: shared.get('cardPlace', 'top') === 'bottom' ? 'bottom' : 'top', style: shared.get('cardStyleMaps', 'card') === 'flat' ? 'flat' : 'card', fade: document.createElement('div') };
+card.fade.className = 'card-fade'; // (Gradient: the dark bar the name stands on)
+$('stage').after(card.fade);
+function setCardSize(scale, save) {
+	card.scale = Math.min(2, Math.max(0.6, +scale || 1));
+	const wide = window.innerWidth > 900, v = wide ? card.scale : 1 + (card.scale - 1) * 0.5;
+	document.body.style.setProperty('--card-scale', v.toFixed(3));
+	// (the card grows with the name, as far as the columns beside it leave room)
+	document.body.style.setProperty('--card-w', Math.max(1, Math.min(v, (window.innerWidth - 760) / 560)).toFixed(3));
+	document.body.classList.toggle('card-bottom', card.place === 'bottom');
+	document.body.classList.toggle('name-flat', card.style === 'flat');
+	$('cardSize').value = Math.round(card.scale * 100);
+	$('cardSizeOut').textContent = Math.round(card.scale * 100) + '%';
+	if (save) shared.set('cardScale', card.scale);
+	resize();
+}
+$('cardSize').addEventListener('input', (e) => setCardSize(e.target.value / 100, true));
+$('placeSeg').addEventListener('click', (e) => {
+	const b = e.target.closest('button[data-v]');
+	if (!b) return;
+	card.place = b.dataset.v;
+	shared.set('cardPlace', card.place);
+	setCardSize(card.scale, false);
+	renderSegs();
+	renderPrompt();
+});
+$('styleSeg').addEventListener('click', (e) => {
+	const b = e.target.closest('button[data-v]');
+	if (!b) return;
+	card.style = b.dataset.v === 'flat' ? 'flat' : 'card';
+	shared.set('cardStyleMaps', card.style);
+	setCardSize(card.scale, false);
+	renderSegs();
+	renderPrompt();
+});
+window.addEventListener('resize', () => setCardSize(card.scale, false));
+
+// A first visit (nothing saved for this tool yet) opens on a card with the three modes, each with its one line.
+// Picking one starts it; closing the card leaves Explore. (Not under the checks' #selftest, which start from an
+// empty browser every time, unless the address asks: ?welcome.)
+function startLines() {
+	for (const b of $('startModes').querySelectorAll('button')) b.lastElementChild.textContent = MODE_HINT[b.dataset.mode]();
+}
+function welcome() {
+	if (store.get('seen', false)) return;
+	const fresh = store.get('mode', null) === null && !Object.keys(store.get('stats', {})).length;
+	store.set('seen', true);
+	if (!fresh || state.clean || state.pins || (location.hash === '#selftest' && !new URLSearchParams(location.search).has('welcome'))) return;
+	$('startName').textContent = document.querySelector('.brand .mark').textContent.replace(/\s+/g, ' ').trim();
+	startLines();
+	setDialog('start');
+	$('startModes').querySelector('button').focus({ preventScroll: true });
+}
+$('startModes').addEventListener('click', (e) => {
+	const b = e.target.closest('button[data-mode]');
+	if (!b) return;
+	setDialog(null);
+	if (b.dataset.mode !== state.mode) setMode(b.dataset.mode);
+});
 
 /* ---------- clean view (for recording) ---------- */
 function setClean(on) {
 	state.clean = on;
 	document.body.classList.toggle('clean', on);
 	setSheet(null);
+	setDialog(null);
 	renderPrompt(); // the Images buttons hide in the clean view
 	resize();
 }
@@ -2518,13 +2792,13 @@ function drawSpinFx(ctx, p, now) {
 	const taken = pts.filter((q) => q.face > 0.3).map((q) => [q.x - 3.5, q.y - 3.5, q.x + 3.5, q.y + 3.5]);
 	const clear = (b) => b[0] > 4 && b[2] < layout.w - 4 && b[1] > 4 && b[3] < layout.h - 4 && !taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
 	const showing = (id) => (spin.labels.get(id) || { a: 0 }).a > 0.5;
-	pts.sort((a, b) => showing(b.c.id) - showing(a.c.id) || b.area - a.area);
+	pts.sort((a, b) => Number(showing(b.c.id)) - Number(showing(a.c.id)) || b.area - a.area);
 	const placed = new Map(); // id -> left
 	for (const q of pts) {
 		if (q.face < 0.45) continue;
 		const w = textW(S.label(q.c)), prev = spin.labels.get(q.c.id);
 		const right = [q.x + 6, q.y - lh / 2, q.x + 8 + w, q.y + lh / 2], left = [q.x - 8 - w, q.y - lh / 2, q.x - 6, q.y + lh / 2];
-		const order = prev && prev.left ? [[left, true], [right, false]] : [[right, false], [left, true]];
+		const order = /** @type {[number[], boolean][]} */ (prev && prev.left ? [[left, true], [right, false]] : [[right, false], [left, true]]);
 		const ok = order.find(([b]) => clear(b));
 		if (!ok) continue;
 		taken.push(ok[0]);
@@ -2579,6 +2853,14 @@ document.addEventListener('keydown', (e) => {
 		if (e.key === 'Escape') closeConfirm(false);
 		return;
 	}
+	if (dialog) {
+		// (Preferences, Keys or a card is up: Esc closes it, and the map's keys wait)
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			setDialog(null);
+		}
+		return;
+	}
 	const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
 	if (spin.on) {
 		// while the globe spins: S goes faster, Space pauses, Esc stops it, + and − zoom; nothing else
@@ -2596,29 +2878,47 @@ document.addEventListener('keydown', (e) => {
 		return;
 	}
 	if (e.key === 'Escape') {
-		// as in the 3D atlases: the first Esc clears what's selected, the next goes back to the region
-		if (document.body.classList.contains('sheet-open') || document.body.classList.contains('view-open')) setSheet(null);
+		// Esc, one step at a time, in the same order as the 3D atlases: close what is open (an explanation, a phone's
+		// sheet), clear what is selected (the country in Explore, the name on a country clicked after a round), leave
+		// clean view, then go back to the region
+		if (helpFor) closeHelp();
+		else if (sheetOpen()) setSheet(null);
 		else if (!typing && studySelected()) clearStudySelection();
 		else if (!typing && review && callout) setCallout(null);
 		else if (state.clean) setClean(false);
-		else if (!typing) frameRegion();
+		else if (!typing) {
+			frameRegion();
+			sound.play('zoom');
+		}
 		return;
 	}
 	if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
 	const f = free();
-	if (e.key === 'ArrowRight') studyStep(1);
-	else if (e.key === 'ArrowLeft') studyStep(-1);
+	// (the arrow towards Next: right, or left in a language written right to left, where Next stands on the left)
+	const fwd = document.documentElement.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+	if (e.key === fwd) studyStep(1);
+	else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') studyStep(-1);
 	else if (/^[0-9]$/.test(e.key)) {
 		const k = ZOOM_KEYS[(Number(e.key) + 9) % 10];
-		if (k) frameArea(k);
+		if (k) {
+			frameArea(k);
+			sound.play('zoom');
+		}
 	} else if (e.key === '+' || e.key === '=') zoomAround(f.cx, f.cy, 1.7);
 	else if (e.key === '-' || e.key === '_') zoomAround(f.cx, f.cy, 1 / 1.7);
-	else if (e.key === 'g' || e.key === 'G') setView(state.view === 'globe' ? 'map' : 'globe');
+	else if (e.key === 'g' || e.key === 'G') {
+		setView(state.view === 'globe' ? 'map' : 'globe');
+		sound.play('zoom');
+	}
 	else if (e.key === 'v' || e.key === 'V') setVoice(!voice.on);
 	else if (e.key === 'c' || e.key === 'C') setClean(!state.clean);
-	else if (e.key === 'r' || e.key === 'R') frameRegion();
+	else if (e.key === 'r' || e.key === 'R') {
+		frameRegion();
+		sound.play('zoom');
+	} else if (e.key === 'm' || e.key === 'M') setSound(!soundOn(), true);
 	else if (e.key === 'l' || e.key === 'L') setNames(!state.names, true);
-	else if (e.key === 'i' || e.key === 'I') setPins(!state.pins); // the hidden Images mode (not listed in the key hints)
+	else if (e.key === '?') setDialog('keys');
+	else if (e.key === 'i' || e.key === 'I') setPins(!state.pins); // Images mode (in the Keys window, not in the key hints)
 	else if (e.key === 's' || e.key === 'S') spinKey(); // the hidden spinning globe (globe view only; not listed either)
 	else return;
 	e.preventDefault();
@@ -2736,7 +3036,7 @@ function voiceStatus(text, kind) {
 }
 function setVoice(on, reason) {
 	if (on && !SpeechRec) {
-		toast('Voice commands need Chrome, Edge or Safari. Firefox doesn’t support speech recognition.', 'bad');
+		toast(t('voice_need'), 'bad');
 		return;
 	}
 	voice.on = on;
@@ -2745,7 +3045,7 @@ function setVoice(on, reason) {
 	clearTimeout(voice.steady);
 	if (on) {
 		voice.quickEnds = 0;
-		voiceStatus('Listening… say “Caribbean”, “Japan”, “globe” or “map”');
+		voiceStatus(t('voice_listening'));
 		voiceStart();
 	} else {
 		const rec = voice.rec;
@@ -2778,16 +3078,16 @@ function voiceStart() {
 	rec.onerror = (e) => {
 		if (voice.rec !== rec) return;
 		const stop = {
-			'not-allowed': 'Microphone blocked. Allow it from the icon in the address bar.',
-			'service-not-allowed': 'Speech recognition isn’t allowed on this page.',
-			'audio-capture': 'No microphone found. Plug one in, then turn Voice on again.',
-			'language-not-supported': 'Speech recognition doesn’t support this browser’s language.',
+			'not-allowed': t('voice_not_allowed'),
+			'service-not-allowed': t('voice_service'),
+			'audio-capture': t('voice_no_mic'),
+			'language-not-supported': t('voice_lang'),
 		}[e.error];
 		if (stop) {
 			setVoice(false, stop);
 			return;
 		}
-		if (e.error === 'network') voiceStatus('Can’t reach the speech service. Retrying…', 'bad');
+		if (e.error === 'network') voiceStatus(t('voice_network'), 'bad');
 	};
 	rec.onend = () => {
 		if (voice.rec !== rec) return;
@@ -2819,10 +3119,10 @@ function onVoiceResult(e, rec) {
 		const same = (a, b) => a && b && JSON.stringify(a) === JSON.stringify(b);
 		if (r.isFinal) {
 			if (cmd && !same(prev, cmd)) voiceDo(cmd, text);
-			else if (!cmd && !prev) voiceStatus(`“${text}” isn’t a command`);
+			else if (!cmd && !prev) voiceStatus(t('voice_not_cmd', { text }));
 			voice.fired.set(i, cmd || prev || { none: true });
 		} else if (!prev) {
-			voiceStatus(`“${text}”…`);
+			voiceStatus(t('voice_partial', { text }));
 			if (cmd)
 				voice.steady = setTimeout(() => {
 					if (voice.rec === rec && !voice.fired.has(i)) {
@@ -2842,7 +3142,7 @@ function voiceDo(cmd, text) {
 	} else if (cmd.country) {
 		const c = BY_ID.get(cmd.country);
 		if (S.namesAnswer && session && !review && state.mode !== 'study') {
-			voiceStatus(`“${text}”: country names aren’t commands during a quiz here`, 'bad');
+			voiceStatus(t('voice_no_names', { text }), 'bad');
 			return;
 		}
 		state.zoomArea = null;
@@ -2860,7 +3160,8 @@ function voiceDo(cmd, text) {
 		frameRegion();
 		what = regionLabel();
 	}
-	voiceStatus(`“${text}” → ${what}`, 'ok');
+	if (!cmd.zoom) sound.play('zoom');
+	voiceStatus(t('voice_did', { text, view: what }), 'ok');
 	if (state.clean || narrow()) toast(what);
 }
 $('voiceBtn').addEventListener('click', () => setVoice(!voice.on));
@@ -2898,6 +3199,9 @@ function onLanguage() {
 		else if (c) setCallout(c.id, S.callout(c).title, S.callout(c).sub, S.callout(c).flag);
 	}
 	$('search').dispatchEvent(new Event('input'));
+	renderKnow();
+	if (dialog === 'start') startLines();
+	if (dialog === 'keys') renderKeys();
 	baseDirty = true;
 	invalidate();
 	resize();
@@ -2905,6 +3209,7 @@ function onLanguage() {
 
 /* ---------------- sizing ---------------- */
 function resize() {
+	fitFlanks();
 	const ins = measureInsets();
 	const sizeChanged = ins.w !== layout.w || ins.h !== layout.h;
 	const sameArea = !sizeChanged && ['top', 'bottom', 'left', 'right'].every((k) => Math.abs(ins[k] - layout[k]) < 1);
@@ -2930,7 +3235,7 @@ if (window.ResizeObserver) {
 		cancelAnimationFrame(r);
 		r = requestAnimationFrame(resize);
 	});
-	['prompt', 'rail', 'viewCard', 'panel'].forEach((id) => ro.observe($(id)));
+	['prompt', 'pMore', 'rail', 'viewCard', 'panel'].forEach((id) => ro.observe($(id))); // (pMore: the dark bar reaches under it)
 	ro.observe(document.querySelector('.dock'));
 }
 
@@ -2961,6 +3266,7 @@ async function boot() {
 	renderRail();
 	renderZoom();
 	renderSegs();
+	setCardSize(shared.get('cardScale', 1), false);
 	resize();
 	Object.assign(cam, camForBox(AREAS[state.region].box));
 	state.zoomArea = state.region;
@@ -2968,6 +3274,8 @@ async function boot() {
 	updateProj();
 	$('loading').hidden = true;
 	startSession();
+	renderKnow();
+	welcome();
 	if (state.pins) loadPins();
 	loadWater('low').catch(() => {});
 	loadSeas().catch(() => {});
@@ -2986,7 +3294,7 @@ async function boot() {
 	if (location.hash === '#selftest') {
 		window.__capitalAtlas = {
 			state, cam, COUNTRIES, BY_ID, META, LOD, pickAt, setView, setMode, setFormat, startSession, submitAnswer, onMapClick, frameArea,
-			parseVoice, checkAnswer, free, getSession: () => session, getStudy: () => study, getReview: () => review, project: (ll) => projectPoint(proj, ll),
+			parseVoice, checkAnswer, free, getSession: () => session, getStudy: () => study, getReview: () => review, setSheet, sheetOpen, setDialog, card, project: (ll) => projectPoint(proj, ll),
 			camForCountry, screen, geoContains, bestFeats, waterAt, WATER, webZoom, getHoverIdx: () => hoverIdx, targetId, S,
 			PINS, iconLL, setPins, removePin, setPinSize, pinRects: () => pinRects, loadPins, landMiddle,
 			pinFromUrl: (url, id) => pinPicture(urlImage(url), id),

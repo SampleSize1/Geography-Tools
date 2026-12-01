@@ -1,37 +1,44 @@
+// @ts-check
 // The map: a globe you can drag and zoom, drawn on one canvas. It shows the world's countries
 // (the World Capitals map's own shapes, so the borders are the same) and, on top, the subdivisions
 // of the country being studied. The page decides the colours and labels through `view`.
 //
-// It is drawn to look like the World Capitals globe: the same sea, glow, grid, shading, colours,
-// border widths, lakes and rivers, from the same files, with the same numbers. Change one, change
-// the other (capital-atlas/app.js: COL, drawBase, drawWater, lodName). What it leaves out on
-// purpose: the names of seas, lakes and rivers, and naming a lake when it is clicked.
+// It is drawn to look like the World Capitals globe, from the same files: its sea, glow, grid, shading and colours
+// are World Capitals' own (capital-atlas/globe.js, which both import), and its border widths, lakes and rivers are
+// drawn the same way (capital-atlas/app.js: drawBase, drawWater, lodName; change one, change the other). What it
+// leaves out on purpose: the names of seas, lakes and rivers, and naming a lake when it is clicked.
 import { geoOrthographic, geoPath, geoGraticule10, geoContains, geoBounds, geoCentroid, geoDistance, geoArea } from '../../capital-atlas/geo.js';
+import { GLOBE, seaFill, drawGlow, drawShade as shadeGlobe } from '../../capital-atlas/globe.js';
 
 export const COL = {
-	seaLit: '#1a3142', // the sea where the light falls, top left
-	seaDark: '#0b1820',
-	glow: '111, 208, 232', // the thin atmosphere round the globe
-	grat: 'rgba(111, 208, 232, 0.08)',
-	shade: '4, 8, 12', // darkening toward the rim, so it reads as a ball
-	lake: '#1d4560',
-	lakeEdge: 'rgba(9, 14, 19, 0.55)',
-	river: 'rgba(74, 146, 190, 0.8)',
-	land: '#c6bba2', // a country you can study, or a subdivision not yet answered
+	seaLit: GLOBE.seaLit, // the sea where the light falls, top left
+	seaDark: GLOBE.seaDark,
+	glow: GLOBE.glow, // the thin atmosphere round the globe
+	grat: GLOBE.grat,
+	shade: GLOBE.shade, // darkening toward the rim, so it reads as a ball
+	lake: GLOBE.lake,
+	lakeEdge: GLOBE.lakeEdge,
+	river: GLOBE.river,
+	land: GLOBE.land, // a country you can study, or a subdivision not yet answered
 	landOff: '#857f6f', // a country with no subdivisions to learn
-	other: '#4b585f', // the rest of the world while one country is open
-	territory: '#384449',
-	border: 'rgba(9, 14, 19, 0.9)',
+	other: GLOBE.other, // the rest of the world while one country is open
+	territory: GLOBE.territory,
+	border: GLOBE.border,
 	subBorder: 'rgba(9, 14, 19, 0.7)', // the lines between subdivisions on the spinning globe (chosen from five weights)
-	hover: 'rgba(255, 250, 238, 0.32)',
-	target: '#6fd0e8',
+	hover: GLOBE.hover,
+	target: GLOBE.target,
 	targetEdge: '#bff0fb', // the thin light line round the province being looked at or asked about
-	ok: '#86c39a',
-	close: '#e2c35c',
-	bad: '#d08a7c',
-	ring: '#ecdec2',
+	ok: GLOBE.okTint,
+	close: GLOBE.closeTint,
+	bad: GLOBE.badTint,
+	ring: GLOBE.ring,
 	label: '#ecdec2',
 	labelHalo: 'rgba(8, 15, 21, 0.85)',
+	// Images mode (World Capitals' colours): the dark outline round a picture, so it stands off the land; its light
+	// ring; and the dashed square where the selected region's picture will go
+	pinEdge: GLOBE.pinEdge,
+	pinRing: GLOBE.pinRing,
+	pinEmpty: GLOBE.pinEmpty,
 };
 const DEG = Math.PI / 180, TAU = Math.PI * 2;
 const TINY = 12; // a unit smaller than this on screen gets a ring you can click
@@ -136,6 +143,104 @@ function measureWater(f) {
 	walk(f.geometry.coordinates);
 	return { f, m: { centre: c, reach: r + 0.005, area: geoArea(f) } };
 }
+// Where a region's picture goes in Images mode (World Capitals' way): the middle of its biggest piece, the point
+// farthest from any coast or border, so a square picture lands inside even a long or bent region. [lon, lat], or null.
+function landMiddle(g) {
+	const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+	let best = null;
+	for (const poly of polys) {
+		// flatten around the piece's own latitude, unwrapping pieces that cross the date line
+		const lons = poly[0].map((q) => q[0]);
+		const wrap = Math.max(...lons) - Math.min(...lons) > 180;
+		const lats = poly[0].map((q) => q[1]);
+		const k = Math.cos(((Math.min(...lats) + Math.max(...lats)) / 2) * DEG);
+		const rings = poly.map((r) => r.map(([lon, lat]) => [(wrap && lon < 0 ? lon + 360 : lon) * k, lat]));
+		let a = 0;
+		const o = rings[0];
+		for (let i = 0, j = o.length - 1; i < o.length; j = i++) a += (o[j][0] - o[i][0]) * (o[j][1] + o[i][1]);
+		a = Math.abs(a) / 2;
+		if (!best || a > best.a) best = { a, rings, k };
+	}
+	if (!best || !best.a) return null;
+	const [x, y] = farthestInside(best.rings);
+	let lon = x / best.k;
+	if (lon > 180) lon -= 360;
+	return [lon, y];
+}
+// The "pole of inaccessibility" (Mapbox's polylabel method), as in World Capitals: split the shape's box into squares,
+// keep splitting the ones that could still hold a point farther from the edge than the best so far
+function farthestInside(rings) {
+	let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+	for (const [x, y] of rings[0]) {
+		x0 = Math.min(x0, x);
+		y0 = Math.min(y0, y);
+		x1 = Math.max(x1, x);
+		y1 = Math.max(y1, y);
+	}
+	const w = x1 - x0, h = y1 - y0, cell = Math.min(w, h);
+	if (!cell) return [x0, y0];
+	const precision = Math.max(w, h) / 250;
+	// distance to the nearest edge, negative outside the shape
+	const edgeDist = (px, py) => {
+		let inside = false, d2 = Infinity;
+		for (const r of rings) {
+			for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+				const [ax, ay] = r[i], [bx, by] = r[j];
+				if (ay > py !== by > py && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
+				let dx = bx - ax, dy = by - ay, t = 0;
+				if (dx || dy) t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+				dx = ax + t * dx - px;
+				dy = ay + t * dy - py;
+				d2 = Math.min(d2, dx * dx + dy * dy);
+			}
+		}
+		return (inside ? 1 : -1) * Math.sqrt(d2);
+	};
+	const mk = (x, y, half) => {
+		const d = edgeDist(x, y);
+		return { x, y, half, d, max: d + half * Math.SQRT2 };
+	};
+	// a small max-heap on `max`
+	const heap = [];
+	const push = (c) => {
+		heap.push(c);
+		for (let i = heap.length - 1; i > 0; ) {
+			const p = (i - 1) >> 1;
+			if (heap[p].max >= heap[i].max) break;
+			[heap[p], heap[i]] = [heap[i], heap[p]];
+			i = p;
+		}
+	};
+	const pop = () => {
+		const top = heap[0], last = heap.pop();
+		if (heap.length) {
+			heap[0] = last;
+			for (let i = 0; ; ) {
+				const l = 2 * i + 1, r = l + 1;
+				let m = i;
+				if (l < heap.length && heap[l].max > heap[m].max) m = l;
+				if (r < heap.length && heap[r].max > heap[m].max) m = r;
+				if (m === i) break;
+				[heap[m], heap[i]] = [heap[i], heap[m]];
+				i = m;
+			}
+		}
+		return top;
+	};
+	for (let x = x0; x < x1; x += cell) for (let y = y0; y < y1; y += cell) push(mk(x + cell / 2, y + cell / 2, cell / 2));
+	let best = mk(x0 + w / 2, y0 + h / 2, 0);
+	for (let n = 0; heap.length && n < 4000; n++) {
+		const c = pop();
+		if (c.d > best.d) best = c;
+		if (c.max - best.d <= precision) continue;
+		const q = c.half / 2;
+		push(mk(c.x - q, c.y - q, q));
+		push(mk(c.x + q, c.y - q, q));
+		push(mk(c.x - q, c.y + q, q));
+		push(mk(c.x + q, c.y + q, q));
+	}
+	return [best.x, best.y];
+}
 
 // need(file): the map would like 'map-mid', 'map-high' or 'water-high' (it asks once for each);
 // the page fetches it and hands it over with setWorldDetail or setWater
@@ -160,7 +265,7 @@ function simplify(pts, tol) {
 	return pts.filter((_, i) => keep[i]);
 }
 
-export function createMap({ canvas, insets, view, onClick, onHover, need = () => {} }) {
+export function createMap({ canvas, insets, view, onClick, onHover, need = (_file) => {} }) {
 	// What only changes when the view does is kept as two pictures and pasted in on every other redraw
 	// (a hover, an answer): `under` the provinces the sea and the world, `over` them the lakes, the
 	// rivers and the shading. `ctx` is whichever of the three canvases is being drawn on.
@@ -192,6 +297,7 @@ export function createMap({ canvas, insets, view, onClick, onHover, need = () =>
 	let fly = null, raf = 0;
 	let tiny = { scale: 0, set: new Set(), full: false };
 	let rings = []; // tiny units on screen: { i, x, y }
+	let pinRects = []; // Images mode: where each picture was drawn last, for clicks: { i, x0, y0, x1, y1 }, the top one last
 	let spin = null; // the hidden spinning globe: { level, speed, paused, last, back } (see "the spinning globe" below)
 	let borders = []; // every country's internal borders, for the spinning globe (see setBorders)
 
@@ -377,23 +483,13 @@ export function createMap({ canvas, insets, view, onClick, onHover, need = () =>
 		proj.precision(0.5);
 		ctx.beginPath();
 		path({ type: 'Sphere' });
-		let g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
-		g.addColorStop(0, COL.seaLit);
-		g.addColorStop(1, COL.seaDark);
-		ctx.fillStyle = g;
+		ctx.fillStyle = seaFill(ctx, cx, cy, R);
 		ctx.fill();
-		g = ctx.createRadialGradient(cx, cy, R * 0.985, cx, cy, R * 1.07);
-		g.addColorStop(0, `rgba(${COL.glow}, 0.28)`);
-		g.addColorStop(1, `rgba(${COL.glow}, 0)`);
-		ctx.beginPath();
-		ctx.arc(cx, cy, R * 1.07, 0, TAU);
-		ctx.arc(cx, cy, R * 0.985, 0, TAU, true);
-		ctx.fillStyle = g;
-		ctx.fill();
+		drawGlow(ctx, cx, cy, R);
 		ctx.beginPath();
 		path(GRAT);
 		ctx.strokeStyle = COL.grat;
-		ctx.lineWidth = 0.6;
+		ctx.lineWidth = GLOBE.gratWidth;
 		ctx.stroke();
 		proj.precision(0);
 		// the world's countries, and the land that is no country's (Greenland, Western Sahara…)
@@ -417,13 +513,7 @@ export function createMap({ canvas, insets, view, onClick, onHover, need = () =>
 	// darkening toward the rim, so it reads as a ball (last, over everything on the globe)
 	function drawShade() {
 		const [cx, cy] = proj.translate(), R = cam.scale;
-		const g = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.35, cx, cy, R);
-		g.addColorStop(0, `rgba(${COL.shade}, 0)`);
-		g.addColorStop(1, `rgba(${COL.shade}, 0.5)`);
-		ctx.beginPath();
-		ctx.arc(cx, cy, R, 0, TAU);
-		ctx.fillStyle = g;
-		ctx.fill();
+		shadeGlobe(ctx, cx, cy, R);
 	}
 	// Where the lit province meets a lake, its shore gets the same light edge and glow as a coast or a land
 	// border. The province's own outline runs through the lake (Michigan's legal border is out in the
@@ -504,7 +594,7 @@ export function createMap({ canvas, insets, view, onClick, onHover, need = () =>
 			drawBorders();
 			drawOver();
 			drawShade();
-			rings = [];
+			rings = pinRects = [];
 			const ms = performance.now() - t0;
 			if (ms > 24 || laggy) slow = true;
 			else if (ms < 8) slow = false;
@@ -625,28 +715,37 @@ export function createMap({ canvas, insets, view, onClick, onHover, need = () =>
 				ctx.strokeStyle = lit.has(i) ? COL.target : COL.ring;
 				ctx.stroke();
 			}
-			drawLabels();
-		} else rings = [];
+			const pins = drawPins();
+			drawLabels(pins);
+		} else rings = pinRects = [];
 		if (fly) {
 			stir();
 			invalidate();
 		}
 	}
 
-	function drawLabels() {
+	// pins: Images mode's pictures on screen (see drawPins), Map i -> [x, y, half]: a region with one is named next to
+	// it (the selected one's name over it, or under it where the top of the map is too near; any other name under
+	// it), and other names keep off the pictures
+	function drawLabels(pins = new Map()) {
 		const callouts = view.callouts(); // [{ i, text }]
 		const named = view.names() ? units.map((u, i) => i).sort((a, b) => units[b].m.area - units[a].m.area) : [];
 		if (!callouts.length && !named.length) return;
 		const small = W < 600;
 		ctx.textBaseline = 'middle';
 		ctx.textAlign = 'center';
-		const taken = [];
+		const taken = [...pins.values()].map(([x, y, half]) => [x - half - 2, y - half - 2, x + half + 2, y + half + 2]);
 		const place = (i, text, strong) => {
-			const pt = point(units[i].m.centre);
+			const pin = pins.get(i);
+			const pt = pin || point(units[i].m.centre);
 			if (!pt) return;
 			ctx.font = `${strong ? 700 : 600} ${strong ? (small ? 13 : 15) : small ? 10 : 11.5}px Archivo, "Helvetica Neue", Arial, sans-serif`;
 			const w = ctx.measureText(text).width, h = strong ? 20 : 14;
-			const y = pt[1] - (strong && tiny.set.has(i) ? RING + 14 : 0);
+			let y = pt[1] - (strong && tiny.set.has(i) ? RING + 14 : 0);
+			if (pin) {
+				const off = pin[2] + h / 2 + (strong ? 9 : 3);
+				y = strong && pt[1] - off - h / 2 - 3 >= free().y0 ? pt[1] - off : pt[1] + off;
+			}
 			const box = [pt[0] - w / 2 - 3, y - h / 2, pt[0] + w / 2 + 3, y + h / 2];
 			if (!strong && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) return;
 			taken.push(box);
@@ -669,6 +768,64 @@ export function createMap({ canvas, insets, view, onClick, onHover, need = () =>
 		for (const c of callouts) place(c.i, c.text, true);
 		const skip = new Set(callouts.map((c) => c.i));
 		for (const i of named) if (!skip.has(i)) place(i, units[i].feature.properties.name, false);
+	}
+
+	// Images mode (app.js's view.pins(): null when it's off, else { size, sel, has(i), tile(i, px) }): each region's own
+	// picture, a small rounded square at the middle of its biggest piece, all the same size, the selected one on top;
+	// the selected region without a picture yet gets a dashed square where one will go. Where each was drawn is kept
+	// for clicks (a picture belongs to its region even where it hangs over a neighbour). Returns Map i -> [x, y, half].
+	function drawPins() {
+		const pins = view.pins && view.pins();
+		const out = new Map();
+		pinRects = [];
+		if (!pins) return out;
+		const s = pins.size, half = s / 2, r = s * 0.22;
+		const at = (i) => {
+			const u = units[i];
+			if (!facing(u.m)) return null;
+			if (!u.pinLL) u.pinLL = landMiddle(u.feature.geometry) || u.m.centre;
+			return point(u.pinLL);
+		};
+		const order = units.map((u, i) => i).filter((i) => i !== pins.sel && pins.has(i));
+		if (pins.sel != null && pins.has(pins.sel)) order.push(pins.sel);
+		for (const i of order) {
+			const pt = at(i);
+			if (!pt) continue;
+			const x0 = pt[0] - half, y0 = pt[1] - half;
+			ctx.drawImage(pins.tile(i, Math.round(s * dpr)), x0, y0, s, s);
+			ctx.beginPath();
+			ctx.roundRect(x0, y0, s, s, r);
+			ctx.lineWidth = 3;
+			ctx.strokeStyle = COL.pinEdge;
+			ctx.stroke();
+			ctx.lineWidth = i === pins.sel ? 2 : 1.2;
+			ctx.strokeStyle = i === pins.sel ? COL.target : COL.pinRing;
+			ctx.stroke();
+			pinRects.push({ i, x0, y0, x1: x0 + s, y1: y0 + s });
+			out.set(i, [pt[0], pt[1], half]);
+		}
+		const pt = pins.sel != null && !pins.has(pins.sel) && at(pins.sel);
+		if (!pt) return out;
+		const x0 = pt[0] - half, y0 = pt[1] - half;
+		ctx.beginPath();
+		ctx.roundRect(x0, y0, s, s, r);
+		ctx.fillStyle = COL.pinEmpty;
+		ctx.fill();
+		ctx.setLineDash([4, 3]);
+		ctx.lineWidth = 1.4;
+		ctx.strokeStyle = COL.target;
+		ctx.stroke();
+		ctx.setLineDash([]);
+		const arm = Math.max(4, s * 0.16);
+		ctx.beginPath();
+		ctx.moveTo(pt[0] - arm, pt[1]);
+		ctx.lineTo(pt[0] + arm, pt[1]);
+		ctx.moveTo(pt[0], pt[1] - arm);
+		ctx.lineTo(pt[0], pt[1] + arm);
+		ctx.lineWidth = 1.6;
+		ctx.stroke();
+		out.set(pins.sel, [pt[0], pt[1], half]);
+		return out;
 	}
 
 	// lon/lat -> screen, or null when it's round the back of the globe
@@ -748,6 +905,11 @@ export function createMap({ canvas, insets, view, onClick, onHover, need = () =>
 	// none), { place, of } (land that is no country's: its name and whose it is) or null. As on World
 	// Capitals, a lake is named instead of counting as the land around it; rivers are only scenery.
 	function pick(x, y) {
+		// Images mode: a picture belongs to its region, even where it hangs over a neighbour (the top one wins)
+		for (let k = pinRects.length - 1; k >= 0; k--) {
+			const r = pinRects[k];
+			if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return { unit: r.i };
+		}
 		let best = null, bd = (RING + 1.5) ** 2;
 		for (const r of rings) {
 			const d = (r.x - x) ** 2 + (r.y - y) ** 2;
@@ -867,9 +1029,11 @@ export function createMap({ canvas, insets, view, onClick, onHover, need = () =>
 			units = features.map((feature) => ({ feature, m: measure(feature) }));
 			openId = features.length ? countryId : null;
 			tiny = { scale: 0, set: new Set(), full: false };
+			pinRects = [];
 			invalidate();
 		},
 		unitCentre: (i) => (units[i] ? point(units[i].m.centre) : null),
+		pinRects: () => pinRects, // (Images mode: where the pictures were drawn last; for the checks)
 		// data/borders.json: { q, c: { id: [[x0, y0, dx, dy, ...], ...] } } in steps of 1/q degree
 		setBorders(doc) {
 			borders = Object.values(doc.c).map((lines) => {

@@ -1,3 +1,4 @@
+// @ts-check
 // A practice round or a test over one country's subdivisions. No page code here.
 //
 // Practice: every unit is asked; a wrong click or a give-up marks it missed, and missed units come
@@ -24,10 +25,12 @@ export function newSession(units, { mode, format, random = Math.random, only = n
 		total: order.length,
 		queue: order, // what's still to ask; queue[0] is the current one
 		result: new Map(), // unit index -> 'ok' | 'close' | 'bad' (its first answer)
-		repeats: new Map(), // practice: how often a unit has come back
+		need: new Map(), // practice: unit index -> the right answers a missed unit still owes (2 after a miss)
 		wrongNow: false, // practice: the current unit has had a wrong answer this time round
 		attempts: 0,
+		correct: 0, // right answers, a misspelled one counting half: with attempts, the accuracy
 		streak: 0,
+		top: 0, // the longest run of right answers
 		answered: 0,
 	};
 }
@@ -35,14 +38,21 @@ export function newSession(units, { mode, format, random = Math.random, only = n
 export const current = (s) => (s.queue.length ? s.queue[0] : null);
 export const finished = (s) => s.queue.length === 0;
 
+// Learn, as in the other atlases: a miss is owed two right answers. It comes back a few questions later
+// (BACK_SOON), and once answered right there, once more further on (BACK_LATER). Missed again, it starts over.
+export const BACK_SOON = 3, BACK_LATER = 8;
 function settle(s, outcome) {
 	const i = s.queue.shift();
 	if (!s.result.has(i)) s.result.set(i, s.wrongNow && outcome !== 'bad' ? 'bad' : outcome);
 	const missed = outcome === 'bad' || s.wrongNow;
 	s.streak = missed ? 0 : s.streak + 1;
-	if (missed && s.mode === 'practice' && (s.repeats.get(i) || 0) < 2) {
-		s.repeats.set(i, (s.repeats.get(i) || 0) + 1);
-		s.queue.push(i); // comes back at the end
+	if (s.streak > s.top) s.top = s.streak;
+	if (s.mode === 'practice') {
+		const owed = missed ? 2 : (s.need.get(i) || 1) - 1;
+		if (owed > 0) {
+			s.need.set(i, owed);
+			s.queue.splice(Math.min(missed ? BACK_SOON : BACK_LATER, s.queue.length), 0, i);
+		} else s.need.delete(i);
 	}
 	s.wrongNow = false;
 	s.answered++;
@@ -56,6 +66,7 @@ export function answerClick(s, picked) {
 	if (target == null) return null;
 	s.attempts++;
 	if (picked === target) {
+		s.correct++;
 		settle(s, 'ok');
 		return { outcome: 'ok', target, moved: true };
 	}
@@ -78,6 +89,7 @@ export function answerType(s, text) {
 	s.attempts++;
 	if (verdict === 'exact' || verdict === 'close') {
 		const outcome = verdict === 'exact' ? 'ok' : 'close';
+		s.correct += outcome === 'ok' ? 1 : 0.5;
 		settle(s, outcome);
 		return { outcome, target, moved: true };
 	}
@@ -94,6 +106,7 @@ export function answerType(s, text) {
 export function giveUp(s) {
 	const target = current(s);
 	if (target == null) return null;
+	s.attempts++;
 	settle(s, 'bad');
 	return { outcome: 'gaveup', target, moved: true };
 }
@@ -105,6 +118,10 @@ export function skip(s) {
 	s.wrongNow = false;
 	return true;
 }
+
+// How many of the answers given were right, as a whole percentage (a misspelled one counts half), or null before
+// the first answer: what the Accuracy box shows, as in the other atlases
+export const accuracy = (s) => (s.attempts ? Math.round((100 * s.correct) / s.attempts) : null);
 
 export function summary(s) {
 	let ok = 0, close = 0, bad = 0;

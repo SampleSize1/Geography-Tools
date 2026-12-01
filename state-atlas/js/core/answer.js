@@ -1,3 +1,4 @@
+// @ts-check
 // Checking a typed name against a subdivision. No page code here.
 
 // Words that say what kind of place it is, not which one: "Kyiv Oblast" and "Kyiv" are the same answer
@@ -12,6 +13,10 @@ export function norm(s) {
 	return String(s ?? '')
 		.normalize('NFD')
 		.replace(/[̀-ͯ]/g, '')
+		// Arabic and Hebrew vowel marks (and hamza: أ إ آ count as ا); the Arabic and Persian ي/ی and ك/ک are one letter
+		.replace(/[\u0591-\u05bd\u05bf-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]/g, '')
+		.replace(/[\u064a\u0649]/g, '\u06cc')
+		.replace(/\u0643/g, '\u06a9')
 		.toLowerCase()
 		.replace(/[đðøłıßæœþ]/g, (c) => PLAIN[c])
 		.replace(/&/g, ' and ')

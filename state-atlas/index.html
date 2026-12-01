@@ -4,7 +4,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0f14">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-<link rel="canonical" href="https://samplesize1.com/tools/state-atlas/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="States &amp; Provinces">
 <meta property="og:description" content="Learn the states, provinces and regions of every country on a map. Study, practice and tests, one country at a time. Free, by SampleSize_1.">
@@ -18,159 +17,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <!-- Languages for the tools on this site (picking one, the menu, saving the choice) -->
 <script src="../js/language.js"></script>
-<style>
-/* The World Capitals look: a full-bleed map, the prompt top-centre, the country list down the left,
-   settings on the right (both become bottom sheets on phones). */
-:root {
-  --bg: #0a0f14;
-  --bg-lift: #121b23;
-  --panel: rgba(13, 20, 27, 0.88);
-  --line: #223140;
-  --line-strong: #33475a;
-  --fg: #e8edf0;
-  --muted: #8d9ca9;
-  --bone: #ecdec2;
-  --scan: #6fd0e8;
-  --ok: #5fd39a;
-  --bad: #ff7a6b;
-  --close: #f5d04e;
-  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
-  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --r: 10px;
-  color-scheme: dark;
-}
-[hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--fg); font-family: var(--f-display); font-size: 14px; overflow: hidden; -webkit-font-smoothing: antialiased; }
-button, input { font: inherit; }
-:focus-visible { outline: 2px solid var(--scan); outline-offset: 2px; }
-#stage { position: fixed; inset: 0; background: radial-gradient(120% 80% at 50% 45%, #121e28 0%, #0d151c 45%, var(--bg) 78%); }
-#map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
-#stage.hovering #map { cursor: pointer; }
-#stage.dragging #map { cursor: grabbing; }
-
-.ui {
-  position: fixed; inset: 0; pointer-events: none;
-  padding-block: calc(env(safe-area-inset-top, 0px) + 14px) calc(env(safe-area-inset-bottom, 0px) + 14px);
-  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
-  display: grid; gap: 12px;
-  grid-template-columns: minmax(248px, 290px) minmax(0, 1fr) minmax(280px, 320px);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-.ui > * { pointer-events: auto; }
-.panel { background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line-strong); border-radius: var(--r); }
-.label { font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
-/* Arabic, Persian and Urdu letters join: spacing them out, or a monospaced font, breaks the words */
-:is(html[lang=ar], html[lang=fa], html[lang=ur]) { --f-mono: system-ui, sans-serif; }
-:is(html[lang=ar], html[lang=fa], html[lang=ur]) * { letter-spacing: 0 !important; }
-
-/* brand */
-.brand { grid-column: 1; grid-row: 1; align-self: start; justify-self: start; display: grid; gap: 5px; min-width: 0; text-shadow: 0 1px 10px rgba(5, 8, 11, 0.85); }
-.lockup { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.home { display: inline-flex; color: var(--scan); flex: none; border-radius: 4px; }
-.home svg { height: 21px; width: auto; filter: drop-shadow(0 1px 5px rgba(5, 8, 11, 0.85)); }
-.mark { direction: ltr; font-weight: 800; font-stretch: 125%; letter-spacing: -0.01em; font-size: 19px; color: var(--bone); line-height: 1; white-space: nowrap; }
-.mark span { color: var(--scan); }
-.mark sup { font-family: var(--f-mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.1em; color: var(--close); border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; margin-inline-start: 6px; vertical-align: 6px; text-shadow: none; filter: drop-shadow(0 1px 3px rgba(5, 8, 11, 0.9)); }
-/* the small line under the name is thin and grey: over land it needs a closer, denser shadow than the name */
-.brand .sub { color: var(--muted); font-size: 12.5px; font-stretch: 90%; text-shadow: 0 0 3px rgba(5, 8, 11, 0.95), 0 0 6px rgba(5, 8, 11, 0.9), 0 1px 12px rgba(5, 8, 11, 0.9); }
-
-/* prompt */
-.prompt { grid-column: 2; grid-row: 1 / 3; align-self: start; justify-self: center; width: min(560px, 100%); box-sizing: border-box; padding: 12px 18px; display: grid; gap: 4px; text-align: center; }
-.prompt.is-ok { border-color: var(--ok); }
-.prompt.is-bad { border-color: var(--bad); }
-.prompt.is-close { border-color: var(--close); }
-.eyebrow { font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--scan); }
-.pname { font-weight: 750; font-stretch: 112%; font-size: clamp(20px, 2.4vw, 32px); line-height: 1.12; color: var(--bone); text-wrap: balance; overflow-wrap: anywhere; }
-.pmeta { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pbar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 4px; }
-.pbar i { display: block; height: 100%; width: 0%; background: var(--scan); transition: width .35s ease; }
-.answer { display: flex; gap: 6px; margin-top: 8px; }
-.answer input { flex: 1; min-width: 0; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 7px; padding: 8px 10px; font-size: 16px; }
-.row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
-.legend { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
-.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-inline-end: 5px; }
-.legend .ok i { background: var(--ok); } .legend .close i { background: var(--close); } .legend .bad i { background: var(--bad); }
-.legend b { color: var(--fg); font-variant-numeric: tabular-nums; }
-
-/* stats */
-.stats { grid-column: 3; grid-row: 1; align-self: start; justify-self: end; display: flex; gap: 6px; }
-.stat { padding: 6px 12px; min-width: 62px; }
-.stat b { display: block; font-family: var(--f-mono); font-size: 15px; font-weight: 600; color: var(--bone); font-variant-numeric: tabular-nums; }
-
-/* country list */
-.left { grid-column: 1; grid-row: 2; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 12px; min-height: 0; }
-.countries { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; padding: 12px; min-height: 0; }
-.countries input { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; font-size: 14px; width: 100%; box-sizing: border-box; }
-.list { overflow-y: auto; overscroll-behavior: contain; min-height: 0; margin-inline-end: -6px; padding-inline-end: 6px; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-.list h3 { position: sticky; top: 0; z-index: 1; margin: 0; background: #0f171e; }
-.list h3 button { width: 100%; display: flex; justify-content: space-between; align-items: center; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--scan); font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; padding: 8px 4px 6px; cursor: pointer; }
-.list h3 button em { font-style: normal; color: var(--muted); letter-spacing: 0; }
-.list ul { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 2px; }
-.list li button { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; text-align: left; background: transparent; color: var(--fg); border: 1px solid transparent; border-radius: 7px; padding: 6px 8px; font-weight: 600; font-size: 13.5px; cursor: pointer; }
-.list li button em { font-style: normal; font-family: var(--f-mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
-.list li button:hover { background: var(--bg-lift); }
-.list li button[aria-pressed="true"] { border-color: var(--scan); background: #13232c; }
-.list li button[aria-pressed="true"] em { color: var(--scan); }
-.list .none { color: var(--muted); font-size: 12px; line-height: 1.45; padding: 4px 4px 10px; margin: 0; }
-.viewcard { padding: 10px 12px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-
-/* settings */
-.right { grid-column: 3; grid-row: 2; align-self: start; padding: 14px; display: grid; gap: 10px; max-height: 100%; overflow-y: auto; box-sizing: border-box; }
-.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 3px; gap: 3px; }
-.seg button { font-weight: 600; font-size: 13px; color: var(--muted); background: transparent; border: 0; border-radius: 6px; padding: 7px 6px; cursor: pointer; }
-.seg button[aria-pressed="true"] { background: var(--bg-lift); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.hint { color: var(--muted); font-size: 12.5px; line-height: 1.45; margin: 0; }
-.hint a { color: var(--fg); }
-.keys { font-family: var(--f-mono); font-size: 11px; color: var(--muted); line-height: 1.9; margin: 0; }
-kbd { font-family: var(--f-mono); font-size: 10.5px; border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 4px; color: var(--fg); }
-.btn { font-size: 12.5px; font-weight: 600; color: var(--fg); background: var(--bg-lift); border: 1px solid var(--line-strong); border-radius: 7px; padding: 7px 10px; cursor: pointer; }
-.btn:hover { border-color: var(--scan); }
-.btn[aria-pressed="true"] { border-color: var(--scan); color: var(--scan); }
-.btn.primary { background: var(--bone); color: #1b1610; border-color: var(--bone); }
-.btn:disabled { opacity: .45; cursor: default; }
-
-/* bottom: study arrows, and the sheet buttons on phones */
-.dock { grid-column: 2; grid-row: 3; justify-self: center; display: flex; gap: 6px; }
-.dock .btn { padding: 9px 14px; font-size: 13.5px; background: var(--panel); }
-.only-phone { display: none; }
-.sheet-close { display: none; }
-
-.toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 70px); transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px)); box-sizing: border-box; background: var(--bg-lift); border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 14px; font-size: 13.5px; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 5; }
-.toast.show { opacity: 1; }
-.toast.ok { border-color: var(--ok); } .toast.bad { border-color: var(--bad); } .toast.close { border-color: var(--close); }
-
-.loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 9; }
-.loading div { text-align: center; display: grid; gap: 8px; padding: 24px; }
-.loading b { font-weight: 800; font-stretch: 118%; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--scan); }
-.loading span { color: var(--muted); }
-
-@media (max-width: 900px) {
-  .ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; }
-  .brand { grid-column: 1; grid-row: 1; }
-  .brand .sub, .stats .stat:not(:first-child), .keys { display: none; }
-  .countries { grid-template-rows: auto auto auto minmax(0, 1fr); }
-  .mark { font-size: 16px; }
-  .stats { grid-column: 1; grid-row: 1; }
-  .stat { padding: 4px 9px; min-width: 0; }
-  .stat .label { font-size: 9.5px; }
-  .stat b { font-size: 13px; }
-  .prompt { grid-column: 1; grid-row: 2; padding: 10px 12px; }
-  .dock { grid-column: 1; grid-row: 4; }
-  .only-phone { display: inline-block; }
-  .left, .right { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; max-height: 72vh; box-sizing: border-box; border-radius: 14px 14px 0 0; border: 1px solid var(--line-strong); border-bottom: 0; background: #0f171e; padding: 14px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 14px) max(16px, env(safe-area-inset-left, 0px)); }
-  body.sheet-countries .left { display: grid; height: 72vh; }
-  body.sheet-options .right { display: grid; }
-  .left .panel { background: none; border: 0; padding: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .sheet-close { display: block; justify-self: end; }
-  .list li button { padding: 9px 8px; font-size: 15px; }
-  body.sheet-countries .dock, body.sheet-options .dock { visibility: hidden; }
-}
-/* ---------- spinning globe (S on the world globe, not in the key hints): everything but the globe fades away ---------- */
-.ui { transition: opacity .4s; }
-body.spinning .ui, body.spinning .toast { opacity: 0; visibility: hidden; transition: opacity .5s, visibility 0s .5s; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-</style>
+<link rel="stylesheet" href="../shell/shell.css">
+<link rel="stylesheet" href="../capital-atlas/style.css">
+<link rel="stylesheet" href="style.css">
 
 <div id="stage"><canvas id="map" tabindex="0" aria-label="Map. Drag to turn it, scroll or pinch to zoom, click a country or a region." data-i18n-aria="map_aria"></canvas></div>
 
@@ -184,100 +33,182 @@ body.spinning .ui, body.spinning .toast { opacity: 0; visibility: hidden; transi
           <path d="M864 733L1092 698V1320H964V823L864 840Z"></path>
         </svg>
       </a>
-      <div class="mark">STATES <span>&amp; PROVINCES</span><sup>BETA</sup></div>
+      <div class="mark">STATES <span>&amp; PROVINCES</span></div>
     </div>
     <div class="sub" data-i18n="sub">Learn the regions of every country</div>
   </div>
 
-  <div class="prompt panel" id="prompt" aria-live="polite">
+  <div class="prompt glass" id="prompt" aria-live="polite">
+    <!-- Previous and Next (Explore, in a country), either side of the name card -->
+    <button class="flank prev" id="prevBtn" type="button" hidden aria-label="Previous" data-i18n-aria="prev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button class="flank next" id="nextBtn" type="button" hidden aria-label="Next" data-i18n-aria="next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     <div class="eyebrow" id="pEyebrow" data-i18n="title">States &amp; Provinces</div>
     <div class="pname" id="pName" data-i18n="pick_country">Pick a country</div>
     <div class="pmeta" id="pMeta" data-i18n="loading">Loading…</div>
     <div class="pbar" id="pBar" hidden><i id="pBarFill"></i></div>
+    <!-- Images mode (I): put a picture on the selected region (English only, as on World Capitals) -->
+    <div class="pinbar" id="pinBar" hidden>
+      <button class="btn" id="pinPaste" type="button" title="Paste a copied image onto this region">Paste image</button>
+      <button class="btn" id="pinUpload" type="button" title="Choose an image file for this region">Upload</button>
+      <button class="btn danger" id="pinRemove" type="button" hidden>Remove</button>
+      <span class="pinsize">Size
+        <button class="btn" id="pinSmaller" type="button" aria-label="Smaller images">−</button>
+        <button class="btn" id="pinBigger" type="button" aria-label="Bigger images">+</button>
+      </span>
+      <input id="pinFile" type="file" accept="image/*" hidden>
+    </div>
     <form class="answer" id="answerForm" hidden autocomplete="off">
       <input id="answer" type="text" inputmode="text" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Type its name" aria-label="Name of the highlighted region" data-i18n-ph="answer_ph" data-i18n-aria="answer_aria">
       <button class="btn primary" type="submit" data-i18n="enter">Enter</button>
     </form>
-    <div class="row" id="quizRow" hidden>
-      <button class="btn" id="skipBtn" type="button" data-i18n="skip">Skip</button>
-      <button class="btn" id="giveUpBtn" type="button" data-i18n="show_me">Show me</button>
-    </div>
-    <div id="review" hidden>
-      <div class="legend">
-        <span class="ok"><i></i><b id="rOk">0</b> <span data-i18n="r_right">right</span></span>
-        <span class="close" id="rCloseKey"><i></i><b id="rClose">0</b> <span data-i18n="r_close">misspelled (½)</span></span>
-        <span class="bad"><i></i><b id="rBad">0</b> <span data-i18n="r_bad">missed</span></span>
+    <span class="pill" id="rBest" data-i18n="result_best" hidden>New best</span>
+    <!-- The result of a round (app.js fills it in), as in the other atlases: the map stays in view, coloured by how it went -->
+    <div class="review" id="review" hidden>
+      <div class="res-main">
+        <div class="res-score"><b id="rScore">0</b><span id="rTotal">/ 0</span></div>
+        <div class="res-tiles">
+          <div><b id="rTime">0:00</b><span data-i18n="stat_time">Time</span></div>
+          <div><b id="rAcc">0%</b><span data-i18n="stat_acc">Accuracy</span></div>
+          <div><b id="rStreak">0</b><span data-i18n="stat_streak">Streak</span></div>
+        </div>
       </div>
-      <div class="row">
-        <button class="btn primary" id="againBtn" type="button" data-i18n="again">Again</button>
+      <div class="res-actions">
+        <button class="btn primary" id="againBtn" type="button" data-i18n="r_again">Go again</button>
         <button class="btn" id="missedBtn" type="button" data-i18n="practise_misses">Practise the misses</button>
-        <button class="btn" id="studyBtn" type="button" data-i18n="back_to_study">Back to Study</button>
+      </div>
+      <div class="res-foot">
+        <span class="key ok"><i></i><b id="rOk">0</b> <span data-i18n="r_right">right</span></span>
+        <span class="key close" id="rCloseKey"><i></i><b id="rClose">0</b> <span data-i18n="r_close">misspelled (½)</span></span>
+        <span class="key bad"><i></i><b id="rBad">0</b> <span data-i18n="r_bad">missed</span></span>
+        <span class="rhint" id="rHint"></span>
       </div>
     </div>
   </div>
 
-  <div class="stats">
-    <div class="stat panel"><span class="label" data-i18n="stat_score">Score</span><b id="sScore">–</b></div>
-    <div class="stat panel"><span class="label" data-i18n="stat_time">Time</span><b id="sTime">0:00</b></div>
-    <div class="stat panel"><span class="label" data-i18n="stat_streak">Streak</span><b id="sStreak">0</b></div>
+  <div class="stats" id="stats">
+    <div class="stat"><small data-i18n="stat_acc">Accuracy</small><b id="sAcc">–</b></div>
+    <div class="stat"><small data-i18n="stat_time">Time</small><b id="sTime">0:00</b></div>
+    <div class="stat"><small data-i18n="stat_streak">Streak</small><b id="sStreak">0</b></div>
   </div>
 
   <div class="left" id="left">
-    <div class="countries panel">
-      <button class="btn sheet-close" type="button" data-close data-i18n="close">Close</button>
+    <div class="countries glass">
+      <button class="btn sheet-close" type="button" data-close data-i18n="done">Done</button>
       <div class="label" data-i18n="pick_country">Pick a country</div>
       <input id="search" type="search" placeholder="Find a country" aria-label="Find a country" autocomplete="off" data-i18n-ph="find_country" data-i18n-aria="find_country">
       <div class="list" id="list"></div>
     </div>
-    <div class="viewcard panel">
-      <button class="btn" id="zoomOut" type="button" aria-label="Zoom out" data-i18n="zoom_out" data-i18n-aria="zoom_out_aria">Zoom −</button>
-      <button class="btn" id="zoomIn" type="button" aria-label="Zoom in" data-i18n="zoom_in" data-i18n-aria="zoom_in_aria">Zoom +</button>
-      <button class="btn" id="resetView" type="button" data-i18n="reset_view">Reset view</button>
-      <button class="btn" id="worldBtn" type="button" data-i18n="world">World</button>
+    <!-- The view: the names on the map (Explore), zooming, and back to the globe -->
+    <div class="viewcard glass">
+      <div class="vc-head">
+        <h3 data-i18n="view">View</h3>
+        <div class="vc-head-actions">
+          <button class="voice-btn" id="namesBtn" type="button" aria-pressed="false" title="Show all names" data-i18n-title="show_names"><i></i><span data-i18n="names">Names</span></button>
+        </div>
+      </div>
+      <div class="vc-tools">
+        <button class="btn" id="zoomOut" type="button" aria-label="Zoom out" data-i18n="zoom_out" data-i18n-aria="zoom_out_aria">Zoom −</button>
+        <button class="btn" id="zoomIn" type="button" aria-label="Zoom in" data-i18n="zoom_in" data-i18n-aria="zoom_in_aria">Zoom +</button>
+        <button class="btn" id="resetView" type="button" data-i18n="reset_view">Reset view</button>
+        <button class="btn" id="worldBtn" type="button" data-i18n="world">World</button>
+      </div>
     </div>
   </div>
 
   <div class="right panel" id="right">
-    <button class="btn sheet-close" type="button" data-close data-i18n="close">Close</button>
+    <button class="btn sheet-close" type="button" data-close data-i18n="done">Done</button>
+    <!-- The same rows in the same order in every mode, so nothing moves: a row that doesn't apply is greyed out.
+         What each row does is behind its "?" (app.js fills it in). -->
     <section id="langBox" hidden>
-      <div class="label"><label for="langSel" data-i18n="lang_title">Language</label></div>
+      <div class="sec-h"><div class="label"><label for="langSel" data-i18n="lang_title">Language</label></div></div>
       <span class="lang-pick">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.7 2.6 15.3 0 18M12 3c-2.6 2.7-2.6 15.3 0 18"/></svg>
         <select id="langSel"></select>
       </span>
       <p class="hint" id="langNote" style="margin-top:7px" hidden></p>
     </section>
-    <div class="label" data-i18n="mode">Mode</div>
-    <div class="seg" id="modeSeg">
-      <button type="button" data-v="study" data-i18n="mode_study">Study</button>
-      <button type="button" data-v="practice" data-i18n="mode_practice">Practice</button>
-      <button type="button" data-v="test" data-i18n="mode_test">Test</button>
+    <section>
+      <div class="sec-h"><div class="label" data-i18n="mode">Mode</div><button class="help" type="button" data-help="mode" aria-label="What this does" data-i18n-aria="help_aria">i</button></div>
+      <div class="seg" id="modeSeg">
+        <button type="button" data-v="study" data-i18n="mode_study">Explore</button>
+        <button type="button" data-v="practice" data-i18n="mode_practice">Learn</button>
+        <button type="button" data-v="test" data-i18n="mode_test">Test</button>
+        <button type="button" data-v="images" id="imagesModeBtn" hidden>Images</button>
+      </div>
+    </section>
+    <section id="formatBox">
+      <div class="sec-h"><div class="label" data-i18n="questions">Questions</div><button class="help" type="button" data-help="format" aria-label="What this does" data-i18n-aria="help_aria">i</button></div>
+      <div class="seg" id="formatSeg">
+        <button type="button" data-v="click" data-i18n="fmt_click">Click it</button>
+        <button type="button" data-v="type" data-i18n="fmt_type">Type its name</button>
+      </div>
+    </section>
+    <section>
+      <div class="row" style="justify-content:flex-start;margin-top:0">
+        <button class="btn primary" id="restartBtn" type="button" data-i18n="restart">Restart</button>
+        <button class="btn" id="cleanBtn" type="button" data-i18n="clean">Clean view</button>
+      </div>
+      <div class="best" id="bestLine"></div>
+      <div class="know" id="know"></div>
+    </section>
+    <div class="panel-foot">
+      <button class="linkbtn" id="prefsBtn" type="button" data-i18n="prefs">Preferences</button>
+      <button class="linkbtn wide-only" id="keysBtn" type="button" data-i18n="keys_title">Keys</button>
     </div>
-    <p class="hint" id="modeHint"></p>
-    <div class="label" data-i18n="questions">Questions</div>
-    <div class="seg" id="formatSeg">
-      <button type="button" data-v="click" data-i18n="fmt_click">Click it</button>
-      <button type="button" data-v="type" data-i18n="fmt_type">Type its name</button>
-    </div>
-    <p class="hint" id="formatHint"></p>
-    <div class="row" style="justify-content:flex-start;margin-top:0">
-      <button class="btn primary" id="restartBtn" type="button" data-i18n="restart">Restart</button>
-      <button class="btn" id="namesBtn" type="button" aria-pressed="false" data-i18n="show_names">Show all names</button>
-    </div>
-    <p class="hint" id="bestLine"></p>
-    <p class="keys" data-i18n-html="keys"><kbd>←</kbd><kbd>→</kbd> previous / next · <kbd>+</kbd><kbd>−</kbd> zoom · <kbd>Esc</kbd> deselect, then back to the globe · <kbd>N</kbd> names</p>
     <p class="hint credit" data-i18n-html="credit">Beta. Borders match <a data-i18n-link="wc" href="../capital-atlas/">World Capitals</a>. Shapes: <a data-i18n-link="ne" href="https://www.naturalearthdata.com/" rel="noopener">Natural Earth</a> (public domain) and <a data-i18n-link="gb" href="https://www.geoboundaries.org/" rel="noopener">geoBoundaries</a> (open licences, incl. CC BY 4.0 and ODbL); Algeria © <a data-i18n-link="osm" href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> contributors (ODbL), by way of <a data-i18n-link="ga" href="https://github.com/yasserstudio/geoalgeria" rel="noopener">geoalgeria</a>. Some countries are not yet up to date with recent reforms. Made by @samplesize_1.</p>
   </div>
 
   <div class="dock">
+    <!-- a question's buttons, under the map as in the other atlases -->
+    <span id="quizRow" hidden>
+      <button class="btn" id="skipBtn" type="button" data-i18n="skip">Skip</button>
+      <button class="btn" id="giveUpBtn" type="button" data-i18n="show_me">Show me</button>
+    </span>
     <button class="btn only-phone" id="countriesBtn" type="button" data-i18n="countries">Countries</button>
-    <button class="btn" id="prevBtn" type="button" hidden data-i18n="prev">← Previous</button>
-    <button class="btn" id="nextBtn" type="button" hidden data-i18n="next">Next →</button>
-    <button class="btn only-phone" id="optionsBtn" type="button" data-i18n="options">Options</button>
+    <button class="btn only-phone" id="optionsBtn" type="button" data-i18n="settings">Settings</button>
+    <button class="btn" id="cleanExit" type="button" data-i18n="clean_exit">Exit clean view</button>
   </div>
 </div>
 
 <div class="toast" id="toast" role="status"></div>
+
+<!-- Preferences: set once, kept in this browser. The name card's size and place hold for every atlas, the sound for
+     every tool on the site. -->
+<div class="overlay" id="prefs" hidden role="dialog" aria-modal="true" aria-labelledby="prefsTitle">
+  <div class="card dlg">
+    <div class="dlg-head"><h2 id="prefsTitle" data-i18n="prefs">Preferences</h2><button class="card-x" id="prefsClose" type="button" aria-label="Close" data-i18n-aria="close">×</button></div>
+    <section>
+      <h3 data-i18n="card_title">Name card</h3>
+      <label class="card-row"><span data-i18n="card_size">Size</span><input id="cardSize" type="range" min="60" max="200" step="5" value="100"><output id="cardSizeOut">100%</output></label>
+      <div class="card-row wide-only" id="placeRow"><span data-i18n="card_place">Place</span><div class="seg" id="placeSeg"><button type="button" data-v="top" data-i18n="card_top">Top</button><button type="button" data-v="bottom" data-i18n="card_bottom">Bottom</button></div></div>
+      <div class="card-row" id="styleRow"><span data-i18n="card_style">Style</span><div class="seg" id="styleSeg"><button type="button" data-v="card" data-i18n="card_card">Card</button><button type="button" data-v="flat" data-i18n="card_flat">Gradient</button></div></div>
+    </section>
+    <section id="soundBox">
+      <div class="card-row"><span data-i18n="sound_title">Sound</span><div class="seg" id="soundSeg"><button type="button" data-v="on" data-i18n="on">On</button><button type="button" data-v="off" data-i18n="off">Off</button></div></div>
+    </section>
+  </div>
+</div>
+
+<!-- A first visit: the three modes, each with its one line. Picking one sets it; closing the card leaves Explore. -->
+<div class="overlay" id="start" hidden role="dialog" aria-modal="true" aria-labelledby="startTitle">
+  <div class="card dlg start">
+    <div class="dlg-head"><div class="eyebrow" id="startName"></div><button class="card-x" id="startClose" type="button" aria-label="Close" data-i18n-aria="close">×</button></div>
+    <h2 id="startTitle" data-i18n="start_q">What would you like to do?</h2>
+    <div class="start-modes" id="startModes">
+      <button type="button" data-mode="study"><b data-i18n="mode_study">Explore</b><span></span></button>
+      <button type="button" data-mode="practice"><b data-i18n="mode_practice">Learn</b><span></span></button>
+      <button type="button" data-mode="test"><b data-i18n="mode_test">Test</b><span></span></button>
+    </div>
+    <p class="hint" data-i18n="start_foot">You can switch at any time.</p>
+  </div>
+</div>
+<!-- The keys (app.js fills the list in) -->
+<div class="overlay" id="keys" hidden role="dialog" aria-modal="true" aria-labelledby="keysTitle">
+  <div class="card dlg">
+    <div class="dlg-head"><h2 id="keysTitle" data-i18n="keys_title">Keys</h2><button class="card-x" id="keysClose" type="button" aria-label="Close" data-i18n-aria="close">×</button></div>
+    <ul class="keys-list" id="keysList"></ul>
+  </div>
+</div>
 <div class="loading" id="loading"><div><b data-i18n="title">States &amp; Provinces</b><span id="loadingText" data-i18n-boot="loading">Loading the map…</span></div></div>
 
 <script>
@@ -287,17 +218,20 @@ body.spinning .ui, body.spinning .toast { opacity: 0; visibility: hidden; transi
 SiteLanguage.start({
   tool: 'state-atlas',
   langs: ['en', 'ar', 'bn', 'de', 'el', 'es', 'fa', 'fr', 'he', 'hi', 'hu', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'ur', 'vi', 'zh', 'zht'],
-  namesOnly: ['bn', 'el', 'hu', 'sv'],
+  namesOnly: [],
   // start-up text, shown before the map's code runs
   boot: {
     en: { loading: 'Loading the map…', load_fail: 'The map didn’t load. Check your connection and reload the page.' },
     ar: { loading: "جارٍ تحميل الخريطة…", load_fail: "لم تُحمَّل الخريطة. تحقّق من اتصالك ثم أعد تحميل الصفحة." },
+    bn: { loading: "মানচিত্র লোড হচ্ছে…", load_fail: "মানচিত্র লোড হয়নি। সংযোগ দেখে পাতাটি রিলোড করুন।" },
     de: { loading: "Die Karte wird geladen…", load_fail: "Die Karte wurde nicht geladen. Prüfe deine Verbindung und lade die Seite neu." },
+    el: { loading: "Φόρτωση του χάρτη…", load_fail: "Ο χάρτης δεν φορτώθηκε. Ελέγξτε τη σύνδεσή σας και φορτώστε ξανά τη σελίδα." },
     es: { loading: "Cargando el mapa…", load_fail: "El mapa no se cargó. Revisa tu conexión y recarga la página." },
     fa: { loading: "در حال بارگذاری نقشه…", load_fail: "نقشه بارگذاری نشد. اتصال خود را بررسی کنید و صفحه را دوباره بارگذاری کنید." },
     fr: { loading: "Chargement de la carte…", load_fail: "La carte ne s’est pas chargée. Vérifiez votre connexion et rechargez la page." },
     he: { loading: "טוען את המפה…", load_fail: "המפה לא נטענה. בדקו את החיבור וטענו את הדף מחדש." },
     hi: { loading: "नक्शा लोड हो रहा है…", load_fail: "नक्शा लोड नहीं हुआ। अपना कनेक्शन जाँचें और पेज रीलोड करें।" },
+    hu: { loading: "A térkép betöltése…", load_fail: "A térkép nem töltődött be. Ellenőrizd a kapcsolatot, és töltsd újra az oldalt." },
     id: { loading: "Memuat peta…", load_fail: "Peta gagal dimuat. Cek koneksimu lalu muat ulang halaman." },
     it: { loading: "Caricamento della mappa…", load_fail: "La mappa non si è caricata. Controlla la connessione e ricarica la pagina." },
     ja: { loading: "地図を読み込み中…", load_fail: "地図を読み込めませんでした。接続を確認して、ページを再読み込みしてください。" },
@@ -306,6 +240,7 @@ SiteLanguage.start({
     pl: { loading: "Wczytywanie mapy…", load_fail: "Mapa się nie wczytała. Sprawdź połączenie i odśwież stronę." },
     pt: { loading: "Carregando o mapa…", load_fail: "O mapa não carregou. Verifique sua conexão e recarregue a página." },
     ru: { loading: "Загрузка карты…", load_fail: "Карта не загрузилась. Проверьте подключение и перезагрузите страницу." },
+    sv: { loading: "Laddar kartan…", load_fail: "Kartan laddades inte. Kontrollera din anslutning och ladda om sidan." },
     tr: { loading: "Harita yükleniyor…", load_fail: "Harita yüklenmedi. Bağlantınızı kontrol edip sayfayı yenileyin." },
     uk: { loading: "Завантаження карти…", load_fail: "Карта не завантажилася. Перевірте з’єднання й перезавантажте сторінку." },
     ur: { loading: "نقشہ لوڈ ہو رہا ہے…", load_fail: "نقشہ لوڈ نہیں ہوا۔ اپنا کنکشن چیک کریں اور صفحہ دوبارہ لوڈ کریں۔" },
@@ -316,5 +251,7 @@ SiteLanguage.start({
 });
 </script>
 <script src="../js/progress.js"></script>
+<!-- The site's sounds, made in the browser: on or off for every tool (the Sound switch, or M) -->
+<script src="../js/sound.js"></script>
 <script type="module" src="js/app.js"></script>
 </html>

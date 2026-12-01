@@ -11,7 +11,7 @@ Made by [@samplesize_1](https://www.instagram.com/samplesize_1/) to learn every 
 - 197 countries: the 193 UN members plus Vatican City, Palestine, Kosovo and Taiwan
 - A 3D globe or a flat map, and you can switch at any time, even mid-test
 - The whole world, one region (Europe, Asia, North America, South America, Africa or Oceania), or a subregion such as West Africa or Southeast Asia
-- **Study**, **Practice** (misses come back until you get them right) and **Test** (every country once, timed, with your best score saved)
+- **Explore**, **Learn** (a miss comes back a few questions later, and once more after that) and **Test** (every country once, timed, with your best score saved)
 - Two kinds of question: click the country for a capital, or type the capital of a highlighted country
 - Easy and Hard: in Hard, clicks only flash green or red and nothing stays coloured until the end, and typed answers get one try with the exact spelling
 - No separate insets: zoom into the Caribbean or the Pacific like anywhere else; tiny countries get a ring so they're easy to click
@@ -30,7 +30,7 @@ This tool is one folder of [Geography Tools](../README.md). [World Countries](..
 | `app.js` | The app: drawing, questions, scoring, voice; World Countries and World Flags run it too |
 | `subjects.js` | What each of the three tools asks about a country, and which typed answers count |
 | `text.js` | Every word the three tools show, in English |
-| `lang/<code>.json` | The names (and, in 17 of them, every word) in 25 other languages; sources and licences in `lang/LICENSES.md` |
+| `lang/<code>.json` | Every word and name in 25 other languages; sources and licences in `lang/LICENSES.md` |
 | `geo.js` | [d3-geo](https://github.com/d3/d3-geo) and [topojson-client](https://github.com/topojson/topojson-client), bundled into one file |
 | `data/countries.json` | Each country's capital, region and capital coordinates (capitals checked October 2026) |
 | `data/map-*.json` | Country shapes at four levels of detail, from coarse (`xlow`) to every island (`high`) |

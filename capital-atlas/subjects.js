@@ -1,3 +1,4 @@
+// @ts-check
 // What the tool asks about each country. World Capitals, World Countries and World Flags are one tool
 // (app.js: the map, the regions, Study / Practice / Test, click and type questions) with three subjects.
 // Each page says which with <html data-subject="…">: no attribute means World Capitals. Everything
@@ -7,8 +8,14 @@ import { t, nameOf, capitalOf, nameForms as localNames, capitalForms as localCap
 /* ---------------- typed answers ---------------- */
 // Letters only, accents off, lower case: "São Tomé" -> "saotome". Letters of any alphabet count (Москва,
 // 東京, القاهرة), so a name typed in any language compares. (Accents and case: /js/language.js, as in every tool.)
+// Arabic and Hebrew vowel marks (and hamza, which takes أ إ آ to ا) are off too, and the Arabic and Persian forms
+// of ي/ی and ك/ک count as one letter, whichever keyboard typed them.
+const MARKS = /[\u0591-\u05bd\u05bf-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]/g;
 export const norm = (s) =>
 	SiteLanguage.fold(s)
+		.replace(MARKS, '')
+		.replace(/[\u064a\u0649]/g, '\u06cc')
+		.replace(/\u0643/g, '\u06a9')
 		.replace(/\bst\b\.?/g, 'saint')
 		.replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 export function editDistance(a, b) {

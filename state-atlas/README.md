@@ -9,12 +9,12 @@ Learn the states, provinces and regions of every country, one country at a time.
 ## What it does
 
 - The first-level subdivisions of 195 countries (Monaco and Vatican City have none): the US states, Canada's provinces and territories, France's regions, Kenya's 47 counties, Algeria's 69 provinces...
-- Pick a country on the globe, then **Study** (step through the regions or click any one), **Practice** (every region asked; misses come back at the end of the round) or **Test** (one go at each region, against the clock, with your best saved)
+- Pick a country on the globe, then **Explore** (step through the regions or click any one), **Learn** (every region asked; a miss comes back a few questions later, then once more) or **Test** (one go at each region, against the clock, with your best saved)
 - Two kinds of question: you get a name and click it on the map (tiny ones get a ring), or a region lights up and you type its name
 - Typed answers ignore accents, and a small spelling slip counts as half a point. Names are in English where a source has them; local and other names count too
-- "Show all names" (N) labels the whole country
+- "Names" (N), in the View card, labels the whole country; Clean view (C) leaves the map and the name alone
 - Borders match World Capitals' map, so the two tools always agree
-- English and 25 other languages: the whole page in 21 of them (Arabic, Persian, Hebrew and Urdu laid out right to left), the names in all 25. Typed answers take the names in the language in use and the English ones
+- English and 25 other languages, the whole page in each (Arabic, Persian, Hebrew and Urdu laid out right to left). Typed answers take the names in the language in use and the English ones
 - Progress and best scores stay in your browser: no account, nothing is sent anywhere
 
 ## Files

@@ -1,6 +1,6 @@
 # Geography Tools
 
-Four interactive maps for learning the world: every country's capital, where every country is, every flag, and the states and provinces of each country. Each one has a Study mode, a Practice mode that brings your misses back, and a timed Test, all in the browser, with no account.
+Four interactive maps for learning the world: every country's capital, where every country is, every flag, and the states and provinces of each country. Each one has an Explore mode, a Learn mode that brings your misses back, and a timed Test, all in the browser, with no account.
 
 Made by [@samplesize_1](https://www.instagram.com/samplesize_1/). **Use them at [samplesize1.com/tools/geography](https://samplesize1.com/tools/geography/).**
 
@@ -37,6 +37,7 @@ World Capitals is the base. World Countries and World Flags are its page and cod
 | `scripts/` | Rebuild World Capitals' map files from Natural Earth (instructions at the top of each file) |
 | `js/progress.js` | Saves progress and best scores in the browser (localStorage) |
 | `js/language.js` | Languages: picks one (a `?lang=` link, the one picked before, the browser's), the menu, and the text in it |
+| `js/sound.js` | The sounds (right and wrong answers, the end of a round…), made in the browser with Web Audio: no sound files |
 
 ## Licences and credits
 

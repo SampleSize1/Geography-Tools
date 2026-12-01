@@ -11,13 +11,13 @@ Find every country on a 3D globe or a flat map.
 - 197 countries: the 193 UN members plus Vatican City, Palestine, Kosovo and Taiwan
 - A 3D globe or a flat map, and you can switch at any time, even mid-test
 - The whole world, one region (Europe, Asia, North America, South America, Africa or Oceania), or a subregion such as West Africa or Southeast Asia
-- **Study**, **Practice** (misses come back until you get them right) and **Test** (every country once, timed, with your best score saved)
+- **Explore**, **Learn** (a miss comes back a few questions later, and once more after that) and **Test** (every country once, timed, with your best score saved)
 - Two kinds of question: you get a country's name and click it, or a country lights up and you type its name
 - Typed names take the common short forms (UK, USA, Ivory Coast, Czech Republic, DRC, East Timor...); an old name (Swaziland, Zaire, Persia...) gets "that's an old name" instead of a plain miss
 - Easy and Hard: in Hard, clicks only flash green or red and nothing stays coloured until the end, and typed answers get one try, spelled right
 - When the map frames one country it keeps plenty of the neighbours in view, since they're how you tell a country from its outline
 - Rivers, lakes and the names of oceans and seas, off at the start; L or the Names button shows them
-- English and 25 other languages (the whole page in 17, the country names in all 25)
+- English and 25 other languages, the whole page in each (Arabic, Persian, Hebrew and Urdu laid out right to left)
 - Voice commands to zoom ("Europe", "West Africa", "Caribbean", a country's name) in Chrome, Edge and Safari
 - Progress and best scores stay in your browser: no account, nothing is sent anywhere
 
