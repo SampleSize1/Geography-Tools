@@ -107,7 +107,7 @@ export const EN = {
 	search_ph: 'Country or capital, e.g. Peru, Oslo',
 	restart: 'Restart',
 	clean: 'Clean view',
-	// the credit line: {ne}, {cf} and {fi} are its links (Natural Earth, country-flags, flag-icons)
+	// the credit line: {ne}, {cf}, {fi} and {vm} are its links (Natural Earth, country-flags, flag-icons, Vad Myro's World Waters)
 	'capitals.credit': 'Map: {ne} (public domain). Capitals checked October 2026. Made by @samplesize_1.',
 	'countries.credit': 'Map: {ne} (public domain). The 197 countries of World Capitals. Made by @samplesize_1.',
 	'flags.credit': 'Map: {ne} (public domain). Flags: {cf}, from Wikimedia Commons (public domain); Syria’s and Kyrgyzstan’s current flags from {fi} (MIT). Checked November 2026. Made by @samplesize_1.',
@@ -261,6 +261,108 @@ export const EN = {
 	'flags.fact': 'That’s the flag of {name}.',
 	'flags.outside': 'That’s {name}, outside {region}.',
 	'flags.miss_click': 'That’s {clicked}. It was {name}.',
+
+	/* ---------- World Waters (its own words for what the others say about countries) ---------- */
+	'waters.sub': 'Find every ocean, sea, lake and river',
+	'waters.map_aria': 'Map of the world. Drag to move, scroll or pinch to zoom, click an ocean, sea, lake or river to select it.',
+	'waters.r_hint': 'Click any water to see how it went.',
+	'waters.rail_aria': 'Kinds of water',
+	'waters.rail_title': 'Study one kind at a time',
+	'waters.fmt_click': 'Click the water',
+	'waters.fmt_type': 'Type the name',
+	'waters.find': 'Find a water',
+	'waters.search_ph': 'Ocean, sea, lake or river, e.g. Nile',
+	// {ne} is the link to Natural Earth
+	'waters.credit': 'Map: {ne} (public domain). Oceans, seas, lakes and rivers from Natural Earth too. First version by {vm}. Made by @samplesize_1.', // {vm}: Vad Myro, linked
+	'waters.reset_title': 'Back to the waters you’re studying (Esc)',
+	'waters.voice_title': 'Voice commands (V). Say a place, like “Mediterranean”, “Danube” or “Europe”, or “globe” / “map”.',
+	'waters.voice_no_names': '“{text}”: the names of waters aren’t commands during a quiz here',
+	'waters.voice_listening': 'Listening… say “Mediterranean”, “Danube”, “globe” or “map”',
+	'waters.keys': '<kbd>←</kbd><kbd>→</kbd> previous / next · <kbd>1</kbd>–<kbd>0</kbd> zoom · <kbd>+</kbd><kbd>−</kbd> zoom in / out · <kbd>Esc</kbd> deselect, then back to the selection · <kbd>G</kbd> globe / flat map · <kbd>V</kbd> voice · <kbd>L</kbd> names · <kbd>C</kbd> clean view',
+	'waters.names_title': 'Names of the waters on the map (L), in Explore and on a finished round’s map',
+	'waters.pick_country': 'Pick a water',
+	'waters.study_meta_all': { one: '{n} water · click it, or → to carry on', other: '{n} waters · click one, or ← → to carry on' },
+	'waters.study_meta': '{i} of {n} · ← → to move, or click any water',
+	'waters.no_countries': 'No waters in this selection',
+	'waters.not_that_glow': 'Not that one. Click the glowing water.',
+	'waters.that_glow': 'That’s {name}. Click the glowing water.',
+	'waters.here_it_is': 'Here it is. Click the glowing water',
+	'waters.hint_practice': 'Misses come back until you get them right. Waters you’ve missed before come up first.',
+	'waters.hint_test': 'Every water in the selection once, timed. Your best score is saved for each selection.',
+	'waters.hint_click_easy': 'Waters you’ve answered stay green or red, and a wrong click tells you which one it was.',
+	'waters.hint_type_easy': 'Guess as often as you like, skip back and forth (Enter with nothing typed skips), or give up to see the answer. A small misspelling turns it yellow and counts as half a point.',
+	'waters.confirm_msg': 'You’ve answered {a} of {n} ({region}). {what} ends this test, and it won’t count toward your best score.',
+	'waters.study_hint': 'Step through each water with the arrows, or click any ocean, sea, lake or river to see its name. No score.',
+	'waters.click_hint': 'You get a name; click it on the map. Small lakes and straits have a ring you can click, and a click near a river counts.',
+	'waters.type_hint': 'An ocean, sea, lake or river lights up; type its name. Accents don’t matter, and “Lake” or “River” can be left out. On Easy, a small spelling slip counts as half a point.',
+	'waters.type_hard_hint': 'One try each, spelled right (accents and capital letters don’t matter). Enter with nothing typed gives up.',
+	'waters.placeholder': 'Type the name',
+	'waters.type_ask': 'Type the name of',
+	'waters.former': '{typed} is an old name.',
+	'waters.other': '{name} is somewhere else.',
+	'waters.tell': 'This is {name}.',
+	'waters.fact': 'That’s {name}.',
+	'waters.outside': 'That’s {name}, outside {region}.',
+	'waters.miss_click': 'That’s {clicked}.',
+	'waters.land_is': 'That’s {name}: land, not water.',
+	'waters.land': 'That’s land, not water.',
+	// several waters too small to see, in one ring: a click zooms in to them
+	'waters.bubble_aria': '{n} small waters here: click to zoom in',
+	// the list on the left: the kinds of water, then each one's oceans or continents (the continents are region.*)
+	'waters.group.all': 'All waters',
+	'waters.group.oceans': 'Oceans',
+	'waters.group.seas': 'Seas',
+	'waters.group.gulfs': 'Gulfs & bays',
+	'waters.group.straits': 'Straits & channels',
+	'waters.group.lakes': 'Lakes',
+	'waters.group.rivers': 'Rivers',
+	'waters.ocean.atlantic': 'Atlantic Ocean',
+	'waters.ocean.arctic': 'Arctic Ocean',
+	'waters.ocean.indian': 'Indian Ocean',
+	'waters.ocean.pacific': 'Pacific Ocean',
+	'waters.ocean.southern': 'Southern Ocean',
+	// one of a kind, under its name on the map and in the name card
+	'waters.kind.ocean': 'ocean',
+	'waters.kind.sea': 'sea',
+	'waters.kind.gulf': 'gulf',
+	'waters.kind.bay': 'bay',
+	'waters.kind.estuary': 'estuary',
+	'waters.kind.strait': 'strait',
+	'waters.kind.channel': 'channel',
+	'waters.kind.sound': 'sound',
+	'waters.kind.lake': 'lake',
+	'waters.kind.river': 'river',
+	// the question, by kind of water (a whole phrase each: other languages need it, for their genders)
+	'waters.click_ask.ocean': 'Click the ocean',
+	'waters.click_ask.sea': 'Click the sea',
+	'waters.click_ask.gulf': 'Click the gulf',
+	'waters.click_ask.bay': 'Click the bay',
+	'waters.click_ask.estuary': 'Click the estuary',
+	'waters.click_ask.strait': 'Click the strait',
+	'waters.click_ask.channel': 'Click the channel',
+	'waters.click_ask.sound': 'Click the sound',
+	'waters.click_ask.lake': 'Click the lake',
+	'waters.click_ask.river': 'Click the river',
+	'waters.the_glowing.ocean': 'the glowing ocean',
+	'waters.the_glowing.sea': 'the glowing sea',
+	'waters.the_glowing.gulf': 'the glowing gulf',
+	'waters.the_glowing.bay': 'the glowing bay',
+	'waters.the_glowing.estuary': 'the glowing estuary',
+	'waters.the_glowing.strait': 'the glowing strait',
+	'waters.the_glowing.channel': 'the glowing channel',
+	'waters.the_glowing.sound': 'the glowing sound',
+	'waters.the_glowing.lake': 'the glowing lake',
+	'waters.the_glowing.river': 'the glowing river',
+	'waters.type_reveal.ocean': 'The glowing ocean is',
+	'waters.type_reveal.sea': 'The glowing sea is',
+	'waters.type_reveal.gulf': 'The glowing gulf is',
+	'waters.type_reveal.bay': 'The glowing bay is',
+	'waters.type_reveal.estuary': 'The glowing estuary is',
+	'waters.type_reveal.strait': 'The glowing strait is',
+	'waters.type_reveal.channel': 'The glowing channel is',
+	'waters.type_reveal.sound': 'The glowing sound is',
+	'waters.type_reveal.lake': 'The glowing lake is',
+	'waters.type_reveal.river': 'The glowing river is',
 	// note.<id> (a capital's note, from countries.json) and flag.<id> (subjects.js) are added below
 };
 
@@ -290,3 +392,27 @@ export const capitalForms = (c) => names().capitals?.[c.id] || [];
 // the map's other places (Greenland, Puerto Rico…), and the names of seas, lakes and rivers, by their English name
 export const placeName = (en) => (en && names().places?.[en]) || en;
 export const waterName = (en) => (en && names().water?.[en]) || en;
+
+/* ---------------- World Waters' names ---------------- */
+// A water's name in the language in use is its English name's in "water" (World Capitals' map labels and World Waters'
+// own, tools-src/capital-atlas/lang.mjs). Where two waters have the same name in the language in use (the Vaal and the
+// Waal in Arabic), the one whose English name isn't that name says it in brackets, "وال (Waal)", so a question can only
+// mean one. useWaterList(list) is told the waters once they've loaded.
+/** @type {any[]} */
+let WATER_LIST = [];
+/** @type {{ code: string, ids: Set<string> } | null} */
+let twins = null;
+export function useWaterList(/** @type {any[]} */ list) {
+	WATER_LIST = list;
+	twins = null;
+}
+const plainName = (/** @type {string} */ s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+function twinsNow() {
+	if (twins && twins.code === lang()) return twins.ids;
+	const count = new Map();
+	for (const w of WATER_LIST) count.set(plainName(waterName(w.n)), (count.get(plainName(waterName(w.n))) || 0) + 1);
+	const ids = new Set(WATER_LIST.filter((w) => count.get(plainName(waterName(w.n))) > 1 && plainName(waterName(w.n)) !== plainName(w.n)).map((w) => w.id));
+	twins = { code: lang(), ids };
+	return ids;
+}
+export const waterTitle = (/** @type {any} */ w) => (twinsNow().has(w.id) ? `${waterName(w.n)} (${w.n})` : waterName(w.n));

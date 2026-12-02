@@ -1,9 +1,11 @@
 // @ts-check
-// What the tool asks about each country. World Capitals, World Countries and World Flags are one tool
-// (app.js: the map, the regions, Study / Practice / Test, click and type questions) with three subjects.
-// Each page says which with <html data-subject="…">: no attribute means World Capitals. Everything
-// that differs between them is here, and nothing here touches the page. The words are in text.js.
-import { t, nameOf, capitalOf, nameForms as localNames, capitalForms as localCapitals, uiText } from './text.js';
+// What the tool asks about each country. World Capitals, World Countries, World Flags and World Waters are one tool
+// (app.js: the map, the regions, Study / Practice / Test, click and type questions) with four subjects.
+// Each page says which with <html data-subject="…">: no attribute means World Capitals. What differs between them is
+// here, and nothing here touches the page; the words are in text.js. World Waters asks about waters, not countries:
+// what it knows about them is waters.js, and app.js draws and picks them where it has `W` (its README says where).
+import { t, nameOf, capitalOf, nameForms as localNames, capitalForms as localCapitals, uiText, waterName, waterTitle } from './text.js';
+import { nameForms as waterForms, FORMER as WATER_FORMER } from './waters.js';
 
 /* ---------------- typed answers ---------------- */
 // Letters only, accents off, lower case: "São Tomé" -> "saotome". Letters of any alphabet count (Москва,
@@ -206,7 +208,41 @@ const flags = {
 	typeReveal: (c) => ({ eyebrow: t('flags.type_reveal'), name: nameOf(c), flag: c.id, tip: join(t('type_it'), flagNote(c)) }),
 	hint: (k) => t('flags.' + k + '_hint'),
 };
-export const SUBJECTS = { capitals, countries, flags };
+// World Waters: the same questions about oceans, seas, gulfs, straits, lakes and rivers (each `c` here is a water from
+// ../water-atlas/data/waters.json: id, n its English name, k its kind). Its kind goes with its name everywhere, as a
+// name alone often doesn't say it's a lake ("Victoria").
+const kindOf = (w) => t('waters.kind.' + w.k);
+const waters = {
+	key: 'waters',
+	tool: 'water-atlas',
+	name: 'World Waters',
+	answer: (w) => waterTitle(w),
+	// what counts: its name in the language in use (with the English in brackets where two share one) and its English
+	// names, with or without "Lake", "River", "Sea" (waters.js)
+	forms: (w) => [waterName(w.n), waterTitle(w), ...waterForms(w)],
+	former: (w) => WATER_FORMER[w.id] || [],
+	formerMsg: (typed) => t('waters.former', { typed }),
+	otherMsg: (o) => t('waters.other', { name: waterTitle(o) }),
+	tell: (w) => t('waters.tell', { name: waterTitle(w) }),
+	fact: (w) => t('waters.fact', { name: waterTitle(w) }),
+	outside: (w, region) => t('waters.outside', { name: waterTitle(w), region }),
+	missClick: (w, clicked) => t('waters.miss_click', { name: waterTitle(w), clicked: waterTitle(clicked) }),
+	callout: (w) => ({ title: waterTitle(w), sub: kindOf(w) }),
+	label: (w) => waterTitle(w),
+	dots: false,
+	waterNames: false, // the Names button names the waters themselves, only in Explore and on a finished round's map
+	around: [12, 8],
+	lightTyped: true,
+	namesAnswer: false, // (a country's name answers nothing here; a water's name can't be said mid-quiz either, see voiceDo)
+	placeholder: () => t('waters.placeholder'),
+	study: (w) => ({ name: waterTitle(w), tip: '' }), // (its kind is under its name on the map)
+	clickAsk: (w) => ({ eyebrow: t('waters.click_ask.' + w.k), name: waterTitle(w) }),
+	clickReveal: (w) => ({ eyebrow: t('waters.here_it_is'), name: waterTitle(w), tip: kindOf(w) }),
+	typeAsk: (w) => ({ eyebrow: t('waters.type_ask'), name: t('waters.the_glowing.' + w.k) }),
+	typeReveal: (w) => ({ eyebrow: t('waters.type_reveal.' + w.k), name: waterTitle(w), tip: t('type_it') }),
+	hint: (k) => t('waters.' + k + '_hint'),
+};
+export const SUBJECTS = { capitals, countries, flags, waters };
 export const subjectFor = (key) => SUBJECTS[key] || capitals;
 
 /* ---------------- checking a typed answer ---------------- */

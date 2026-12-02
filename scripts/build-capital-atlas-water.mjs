@@ -32,6 +32,8 @@ const round = (v) => Math.round(v * 1000) / 1000;
 
 /* ---------- lakes ---------- */
 // smaller lakes kept anyway: next to a capital, or famous
+// Lakes Natural Earth still draws that are gone: the Kakhovka Reservoir drained when its dam was destroyed in June 2023
+const GONE_LAKES = new Set(['Kakhovka Reservoir']);
 const KEEP_LAKES = new Set([
 	'Lake Managua', 'Lake Kariba', 'Lake Nasser', 'Lake Volta', 'Lake Kyoga', 'Lake Constance', 'Lake Balaton', 'Lake Sevan',
 	'Lake Skadar', 'Lake Assal', 'Lake Toba', 'Gatun Lake', 'Itaipu Reservoir', 'Lake Como', 'Lake Garda', 'Lake Poopó', 'Lake Biwa',
@@ -61,7 +63,7 @@ function lakeName(p) {
 const lakes = [];
 for (const f of read('ne_10m_lakes.geojson').features) {
 	const p = f.properties, n = lakeName(p);
-	const keep = p.scalerank <= 4 || (n && KEEP_LAKES.has(n));
+	const keep = (p.scalerank <= 4 || (n && KEEP_LAKES.has(n))) && !GONE_LAKES.has(n);
 	if (!keep || !f.geometry) continue;
 	const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
 	// label inside the biggest part, away from its shores (lon squeezed by latitude so it's roughly true distance)
@@ -99,6 +101,8 @@ const KEEP_RIVERS = {
 	'White Volta': null,
 };
 const RIVER_NAMES = {
+	// Natural Earth's typo
+	Godävari: 'Godavari',
 	Rhein: 'Rhine', Dnepre: 'Dnieper', 'Bénoué': 'Benue', Tajo: 'Tagus', Firat: 'Euphrates', 'Al Furat': 'Euphrates', Dicle: 'Tigris',
 	Amazonas: 'Amazon', Huang: 'Yellow', 'Sénégal': 'Senegal', Abay: 'Blue Nile',
 };

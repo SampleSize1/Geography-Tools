@@ -2,8 +2,11 @@
 // World Capitals (formerly Capital Atlas; the folder and saved-progress id stay capital-atlas): learn the capital of every country on a 3D globe or a flat map.
 // Built like Bone Atlas: Study, Practice and Test, by region, with two kinds of question
 // (click the country for a capital, or type the capital of a highlighted country).
-// The same page code runs World Countries (country-atlas/) and World Flags (flag-atlas/): each page
-// says which with <html data-subject="…">, and what differs between them is in subjects.js.
+// The same page code runs World Countries (country-atlas/), World Flags (flag-atlas/) and World Waters (water-atlas/):
+// each page says which with <html data-subject="…">, and what differs between them is in subjects.js. World Waters
+// asks about waters instead of countries: oceans, seas, gulfs and straits drawn as areas under the land, lakes on it,
+// rivers as lines; everything it does differently is where `W` is (its data is ../water-atlas/data/, built by
+// tools-src/water-atlas/build.mjs; what it knows about its waters, waters.js). It was first built by Vad Myro.
 // There's also Images mode (press I, listed last in the Keys window, or open the page with #images): Study with
 // your own pictures pasted onto countries as memory hooks. See "image mode" below. (States & Provinces has the same
 // for its regions.)
@@ -14,7 +17,8 @@ import {
 } from './geo.js';
 import { norm, subjectFor, makeChecker, flagUrl } from './subjects.js';
 import { GLOBE, seaFill, drawGlow, drawShade } from './globe.js';
-import { EN, t, useLanguage, lang, locale, nameOf, capitalOf, placeName, waterName } from './text.js';
+import { EN, t, useLanguage, lang, locale, nameOf, capitalOf, placeName, waterName, waterTitle, useWaterList } from './text.js';
+import { GROUPS, subsOf, inSelection, isSelection, nameForms } from './waters.js';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -24,8 +28,11 @@ const GRAT = geoGraticule10();
 
 /* ---------------- what this page teaches ---------------- */
 const S = subjectFor(document.documentElement.dataset.subject);
-// the map files are World Capitals' own, wherever the page is
+// World Waters: the questions are about waters, not countries
+const W = S.key === 'waters';
+// the map files are World Capitals' own, wherever the page is; World Waters' waters are in its own folder
 const DATA = new URL('data/', import.meta.url).href;
+const WATER_DATA = new URL('../water-atlas/data/', import.meta.url).href;
 
 /* ---------------- storage (per-browser, optional) ---------------- */
 const store = window.SiteProgress ? window.SiteProgress.tool(S.tool) : { get: (k, d) => d, set() {} };
@@ -37,7 +44,7 @@ const store = window.SiteProgress ? window.SiteProgress.tool(S.tool) : { get: (k
 const sound = window.SiteSound ? window.SiteSound.kit('glass-quick') : { play() {} };
 const soundOn = () => !!window.SiteSound && window.SiteSound.on;
 function panFor(c) {
-	const pt = proj && projectPoint(proj, [c.lon, c.lat]), f = free();
+	const pt = proj && projectPoint(proj, W ? c.lp : [c.lon, c.lat]), f = free();
 	return pt ? Math.max(-1, Math.min(1, (pt[0] - f.cx) / (f.fw / 2))) * 0.6 : 0;
 }
 
@@ -132,11 +139,13 @@ const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 const state = {
 	mode: oneOf(store.get('mode', 'study'), ['study', 'practice', 'test'], 'study'),
 	format: oneOf(store.get('format', 'click'), ['click', 'type'], 'click'),
-	region: oneOf(store.get('region', 'world'), Object.keys(REGION), 'world'),
+	// (World Waters: 'all', a kind of water, 'seas', or a kind and its ocean or continent, 'seas.pacific')
+	region: W ? (isSelection(store.get('region', 'all')) ? store.get('region', 'all') : 'all') : oneOf(store.get('region', 'world'), Object.keys(REGION), 'world'),
 	view: oneOf(store.get('view', 'globe'), ['globe', 'map'], 'globe'),
 	level: oneOf(store.get('level', 'easy'), ['easy', 'hard'], 'easy'),
 	clean: false,
 	names: store.get('waterNames', S.waterNames) !== false, // names of oceans, seas, lakes and rivers (on or off at first: subjects.js)
+	// (World Waters: the waters' own names, in Explore and on a finished round's map only)
 	zoomArea: null, // the zoom chip the view was last set to (cleared by moving the map by hand)
 	pins: false, // the hidden Images mode: Study, plus your own pictures pinned to countries
 	pinSize: 2, // which of PIN_SIZES the pictures are drawn at
@@ -148,6 +157,7 @@ if (location.hash === '#images') {
 	store.set('mode', 'study');
 	store.set('imageMode', true);
 } else state.pins = state.mode === 'study' && store.get('imageMode', false) === true;
+if (W) state.pins = false; // Images mode is about countries
 {
 	const n = Number(store.get('imageSize', 2));
 	state.pinSize = Number.isFinite(n) ? Math.min(4, Math.max(0, Math.round(n))) : 2;
@@ -155,15 +165,63 @@ if (location.hash === '#images') {
 
 let COUNTRIES = [];
 const BY_ID = new Map();
+// World Waters: its waters ({ id, n, k (kind), g (group), s (ocean or continent), layer, lp, rank, km, f, fh, c, r, area,
+// box, line }), the shapes of each layer in drawing order, and the rest of World Capitals' map (drawn, not asked)
+/** @type {any[]} */
+let WATERS = [];
+const WATER_BY_ID = new Map();
+const LAYERS = { marine: /** @type {any[]} */ ([]), lakes: /** @type {any[]} */ ([]), rivers: /** @type {any[]} */ ([]) };
+const OTHER = { lakes: /** @type {any[]} */ ([]), rivers: /** @type {any[]} */ ([]) };
+let watersHigh = false, waterLevel = 'low'; // waterLevel: the detail the map was last drawn with, so clicks go by what's on screen
+const shapeOf = (w) => (waterLevel === 'high' && w.fh) || w.f;
+// The edge drawn round a sea or ocean: its outline without the seams inside it, which would show as lines across the
+// water (Natural Earth has the Pacific in four pieces, cut at the equator and at the date line)
+const EDGES = new WeakMap();
+function edgesOf(w) {
+	const f = shapeOf(w);
+	let e = EDGES.get(f);
+	if (e) return e;
+	const g = f.geometry, rings = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).flat();
+	const key = (a, b) => (a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]) ? a + ';' + b : b + ';' + a);
+	const uses = new Map();
+	for (const r of rings) for (let i = 1; i < r.length; i++) uses.set(key(r[i - 1], r[i]), (uses.get(key(r[i - 1], r[i])) || 0) + 1);
+	const lines = [];
+	for (const r of rings) {
+		let line = null;
+		for (let i = 1; i < r.length; i++) {
+			const a = r[i - 1], b = r[i];
+			if (uses.get(key(a, b)) > 1 || (Math.abs(a[0]) > 179.999 && Math.abs(b[0]) > 179.999)) line = null; // a seam, or the date line
+			else if (line) line.push(b);
+			else lines.push((line = [a, b]));
+		}
+	}
+	e = { type: 'MultiLineString', coordinates: lines };
+	EDGES.set(f, e);
+	return e;
+}
+/** @type {Record<string, any>} */
+const SEL_BOX = {}; // what the map frames for each of World Waters' selections
+// what the questions are about: the countries, or World Waters' waters
+const items = () => (W ? WATERS : COUNTRIES);
+const itemById = (id) => (W ? WATER_BY_ID.get(id) : BY_ID.get(id));
+// an item's name in the language in use: a country's, or a water's
+const itemName = (c) => (W ? waterTitle(c) : nameOf(c));
 const LOD = { xlow: null, low: null, mid: null, high: null }; // GeoJSON features at four levels of detail (same order)
 let META = []; // per feature: { i, id, country, name, of, c, r, area, box }
 
 const inRegion = (c, key) => key === 'world' || c.region === key || (SUB_IDS.has(key) && SUB_IDS.get(key).has(c.id));
-const inScope = (c) => inRegion(c, state.region);
-const scopeCountries = () => COUNTRIES.filter(inScope);
+const inScope = (c) => (W ? inSelection(c, state.region) : inRegion(c, state.region));
+const scopeCountries = () => items().filter(inScope);
 // a region's or zoom area's name, in the language in use (the English label where it has no translation)
 const regionName = (k) => (EN_REGION.has(k) ? t('region.' + k) : (AREAS[k] || REGION[k]).label);
-const regionLabel = (k = state.region) => regionName(k);
+// World Waters' selections: "Seas", or "Seas · Pacific" (a kind's parts are oceans, or continents for lakes and rivers)
+const partName = (g, s) => (g === 'lakes' || g === 'rivers' ? t('region.' + s) : t('waters.ocean.' + s));
+function selectionName(key) {
+	if (key === 'all') return t('waters.group.all');
+	const [g, s] = key.split('.');
+	return s ? `${t('waters.group.' + g)} · ${partName(g, s)}` : t('waters.group.' + g);
+}
+const regionLabel = (k = state.region) => (W ? selectionName(k) : regionName(k));
 
 /* ---------------- typed answers ---------------- */
 // checkAnswer(c, typed, { strict, keepSecret }), made when the countries have loaded (subjects.js)
@@ -386,7 +444,24 @@ function frameArea(key, ms) {
 	renderZoom();
 	flyTo(camForBox(AREAS[key].box), ms);
 }
-const frameRegion = (ms) => frameArea(state.region, ms);
+const frameRegion = (ms) => (W ? frameSelection(ms) : frameArea(state.region, ms));
+// World Waters: a continent's lakes or rivers frame the continent, an ocean's seas the seas themselves, a kind of water
+// the whole world
+function frameSelection(ms) {
+	const s = state.region.split('.')[1];
+	state.zoomArea = s && AREAS[s] ? s : SEL_BOX[state.region] ? null : 'world';
+	renderZoom();
+	flyTo(camForBox(SEL_BOX[state.region] || null), ms);
+}
+// Frame one water with some of its surroundings (the coasts and countries around are how you tell where it is)
+function camForWater(w, view = state.view) {
+	const [[x0, s], [x1, n]] = w.box;
+	const E = x1 < x0 ? x1 + 360 : x1;
+	if (E - x0 > 200) return camForBox(null, view); // an ocean: the whole world
+	const cx = (x0 + E) / 2, cy = (s + n) / 2;
+	const hw = Math.max((E - x0) / 2, S.around[0]), hh = Math.max((n - s) / 2, S.around[1]);
+	return camForBox([cx - hw * 1.15, Math.max(-80, cy - hh * 1.15), cx + hw * 1.15, Math.min(85, cy + hh * 1.15)], view, 48);
+}
 
 /* ---------------- map data ---------------- */
 function eachPoint(geom, fn) {
@@ -413,6 +488,92 @@ function buildMeta(feats) {
 		return { i, id: p.id || null, country, name: country ? country.name : p.name, of: p.of || null, c, r: r + 0.03, area, small, box: geoBounds(f) };
 	});
 }
+
+/* ---------------- World Waters' waters ---------------- */
+// the middle of a shape and how far it reaches from there (radians), to skip what's off screen
+function reach(f) {
+	const c = geoCentroid(f);
+	let r = 0;
+	eachPoint(f.geometry, (pt) => {
+		r = Math.max(r, geoDistance(c, pt));
+	});
+	return { c, r: r + 0.01 };
+}
+// ../water-atlas/data/waters.json: the shapes (marine areas, lakes, rivers, and the rest of World Capitals' map) and the
+// list (items)
+function useWaters(topo) {
+	const shapes = new Map();
+	for (const layer of ['marine', 'lakes', 'rivers']) for (const f of feature(topo, topo.objects[layer]).features) shapes.set(f.properties.id, f);
+	WATERS = topo.items.map((it) => {
+		const f = shapes.get(it.id);
+		return { ...it, rank: it.r, f, ...reach(f), area: it.layer === 'rivers' ? 0 : geoArea(f), box: geoBounds(f), line: it.layer === 'rivers' };
+	});
+	for (const w of WATERS) {
+		WATER_BY_ID.set(w.id, w);
+		LAYERS[w.layer].push(w);
+	}
+	LAYERS.marine.sort((a, b) => b.area - a.area); // biggest first, so a gulf is drawn over the sea around it
+	LAYERS.lakes.sort((a, b) => b.area - a.area);
+	LAYERS.rivers.sort((a, b) => b.rank - a.rank); // the big rivers last, on top
+	OTHER.lakes = feature(topo, topo.objects.otherLakes).features.map((f) => ({ f, ...reach(f), area: geoArea(f) }));
+	OTHER.rivers = feature(topo, topo.objects.otherRivers).features.map((f) => ({ f, ...reach(f) }));
+	useWaterList(WATERS);
+	// what each selection frames: a continent's box, or the box around its own waters
+	for (const g of GROUPS)
+		for (const s of subsOf(g)) {
+			const key = `${g}.${s}`, list = WATERS.filter((w) => inSelection(w, key));
+			if (list.length) SEL_BOX[key] = AREAS[s] ? AREAS[s].box : boxAround(list);
+		}
+}
+// waters-high.json: every point, for closer in (loaded after the page)
+function useWatersHigh(topo) {
+	for (const layer of ['marine', 'lakes', 'rivers'])
+		for (const f of feature(topo, topo.objects[layer]).features) {
+			const w = WATER_BY_ID.get(f.properties.id);
+			if (!w) continue;
+			w.fh = f;
+			// a narrow lake the lighter shapes shrink to a point (Lake Como, the Finger Lakes): its size and box come from
+			// these, or a click inside it would never find it
+			if (!w.line && !w.area) Object.assign(w, reach(f), { area: geoArea(f), box: geoBounds(f) });
+		}
+	LAYERS.lakes.sort((a, b) => b.area - a.area);
+	feature(topo, topo.objects.otherLakes).features.forEach((f, i) => (OTHER.lakes[i].fh = f));
+	feature(topo, topo.objects.otherRivers).features.forEach((f, i) => (OTHER.rivers[i].fh = f));
+	watersHigh = true;
+	invalidate();
+}
+// The box around some waters, the short way round the globe (the Pacific's seas cross the date line)
+function boxAround(list) {
+	let s = 90, n = -90;
+	const iv = [];
+	for (const w of list) {
+		const [[x0, y0], [x1, y1]] = w.box;
+		s = Math.min(s, y0);
+		n = Math.max(n, y1);
+		iv.push([x0, x1 < x0 ? x1 + 360 : x1]);
+	}
+	iv.sort((a, b) => a[0] - b[0]);
+	const m = [];
+	for (const [w, e] of iv) {
+		if (m.length && w <= m[m.length - 1][1]) m[m.length - 1][1] = Math.max(m[m.length - 1][1], e);
+		else m.push([w, e]);
+	}
+	// the widest stretch of longitude with none of them is what's left out
+	let gap = -1, at = 0;
+	for (let i = 0; i < m.length; i++) {
+		const next = i + 1 < m.length ? m[i + 1][0] : m[0][0] + 360;
+		if (next - m[i][1] > gap) {
+			gap = next - m[i][1];
+			at = i;
+		}
+	}
+	if (gap < 60) return null;
+	const w = at + 1 < m.length ? m[at + 1][0] : m[0][0];
+	let e = m[at][1];
+	while (e < w) e += 360;
+	return [w - 3, Math.max(-80, s - 3), e + 3, Math.min(85, n + 3)];
+}
+
 function inBox(box, [lon, lat]) {
 	const [[w, s], [e, n]] = box;
 	if (lat < s - 0.01 || lat > n + 0.01) return false;
@@ -489,6 +650,14 @@ const COL = {
 	pinEdge: GLOBE.pinEdge, // dark outline round an image icon, so it stands off the land
 	pinRing: GLOBE.pinRing,
 	pinEmpty: GLOBE.pinEmpty, // the dashed square where the selected country's image will go
+	// World Waters: the seas in the selection are outlined (and coloured once answered), the lakes and rivers outside it
+	// dimmed, the ones in it as World Countries draws its own
+	seaEdge: 'rgba(111, 208, 232, 0.22)',
+	okSea: '#2a6a52',
+	badSea: '#73403b',
+	closeSea: '#6c5f2a',
+	lakeOut: '#162f42',
+	riverOut: 'rgba(74, 146, 190, 0.35)',
 };
 function sizeCanvases() {
 	dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -510,11 +679,13 @@ function frame(now) {
 	} else lagFrames = 0;
 	stepFly(now);
 	stepSpin(now);
-	if (baseDirty && proj) {
+	const based = baseDirty && !!proj;
+	if (based) {
 		baseDirty = false;
 		drawBase();
 	}
 	const busy = proj ? drawFx(now) : false;
+	if (based && W) drawWaterNames(proj); // after the overlay: World Waters' names keep clear of its rings and bubbles
 	if (fly || busy || (spin.on && !spinStill())) raf = requestAnimationFrame(frame);
 }
 function viewCap(p) {
@@ -559,6 +730,7 @@ function drawBase() {
 	ctx.fillStyle = globe ? seaFill(ctx, cx, cy, R) : GLOBE.flatSea;
 	ctx.fill();
 	if (globe) drawGlow(ctx, cx, cy, R); // a thin atmosphere around the globe
+	if (W) return drawWatersBase(ctx, path, p, t0);
 	ctx.beginPath();
 	path(GRAT);
 	ctx.strokeStyle = COL.grat;
@@ -586,6 +758,353 @@ function drawBase() {
 		else if (ms < 8) slowDevice = false;
 	}
 	drawWaterLabels(p);
+}
+
+/* ---------- World Waters' map ---------- */
+// on screen at all (m: { c, r }, a water's or a feature's reach)
+function onScreen(m, p) {
+	const R = viewCap(p) + 0.02;
+	return R >= Math.PI || geoDistance(m.c, [cam.lon, cam.lat]) - m.r < R;
+}
+// a water's colour: by its layer, whether it's in the selection, and how it went
+function waterColor(w) {
+	const st = statusOf(w.id);
+	if (w.layer === 'marine') {
+		if (!inScope(w)) return null;
+		return st === 'ok' ? COL.okSea : st === 'bad' ? COL.badSea : st === 'close' ? COL.closeSea : null;
+	}
+	if (w.layer === 'lakes') {
+		if (!inScope(w)) return COL.lakeOut;
+		return st === 'ok' ? COL.okTint : st === 'bad' ? COL.badTint : st === 'close' ? COL.closeTint : COL.lake;
+	}
+	if (!inScope(w)) return COL.riverOut;
+	return st === 'ok' ? COL.ok : st === 'bad' ? COL.bad : st === 'close' ? COL.close : COL.river;
+}
+// rivers in the selection stand out, by size, and thicken as you zoom in
+function waterRiverWidth(w, p) {
+	const zoomed = Math.min(1.6, p.scale() * DEG * 0.012);
+	if (!w || !inScope(w)) return 0.6 + zoomed * 0.3;
+	return (w.rank <= 2 ? 1.5 : w.rank <= 4 ? 1.2 : 1) + zoomed * 0.7;
+}
+const MARINE_GROUPS = new Set(['oceans', 'seas', 'gulfs', 'straits']);
+// After the sea: the oceans, seas, gulfs and straits in the selection, under the land (their coasts are rougher than the
+// land's), then the grid, the land in one colour (it's only the background here), and the lakes and rivers on it.
+// The seas' edges out at sea show only when seas are what's studied: among all the waters they'd be lines across the
+// ocean that the other tools don't have.
+function drawWatersBase(ctx, path, p, t0) {
+	const globe = state.view === 'globe';
+	const [cx, cy] = p.translate(), R = p.scale();
+	// every point once zoomed in to a country or so, unless the map is moving on a slow device
+	waterLevel = watersHigh && p.scale() * DEG >= 14 && !(moving && slowDevice) ? 'high' : 'low';
+	ctx.lineJoin = 'round';
+	const edges = MARINE_GROUPS.has(state.region.split('.')[0]);
+	for (const w of LAYERS.marine) {
+		if (!inScope(w) || !onScreen(w, p) || !traceShape(ctx, p, path, shapeOf(w), w)) continue;
+		const fill = waterColor(w);
+		if (fill) {
+			ctx.fillStyle = fill;
+			ctx.fill();
+		}
+		if (moving || !edges) continue; // the edges come back when the map stops
+		ctx.beginPath();
+		path(edgesOf(w));
+		ctx.lineWidth = 0.8;
+		ctx.strokeStyle = COL.seaEdge;
+		ctx.stroke();
+	}
+	ctx.beginPath();
+	path(GRAT);
+	ctx.strokeStyle = COL.grat;
+	ctx.lineWidth = GLOBE.gratWidth;
+	ctx.stroke();
+	p.precision(0);
+	const feats = LOD[lodName(p)];
+	drawnFeats = feats;
+	ctx.lineWidth = borderWidth(p);
+	ctx.strokeStyle = COL.border;
+	for (const i of visibleIndices(p)) {
+		if (!traceShape(ctx, p, path, feats[i], META[i])) continue;
+		ctx.fillStyle = META[i].country ? COL.inScope : COL.territory;
+		ctx.fill();
+		ctx.stroke();
+	}
+	drawWaterItems(ctx, path, p);
+	if (globe) drawShade(ctx, cx, cy, R);
+	if (moving) {
+		const ms = performance.now() - t0;
+		if (ms > 24 || laggy) slowDevice = true;
+		else if (ms < 8) slowDevice = false;
+	}
+}
+function drawWaterItems(ctx, path, p) {
+	// on a slow device, while the map moves, only the selection's lakes and rivers (the others come back when it stops)
+	const lean = moving && slowDevice;
+	if (!lean) {
+		for (const m of OTHER.lakes) {
+			if (!onScreen(m, p) || !traceShape(ctx, p, path, shapeOf(m), m)) continue;
+			ctx.fillStyle = COL.lakeOut;
+			ctx.fill();
+			if (moving) continue;
+			ctx.lineWidth = 0.6;
+			ctx.strokeStyle = COL.lakeEdge;
+			ctx.stroke();
+		}
+		ctx.lineCap = 'round';
+		ctx.strokeStyle = COL.riverOut;
+		ctx.lineWidth = waterRiverWidth(null, p);
+		for (const m of OTHER.rivers) {
+			if (!onScreen(m, p)) continue;
+			ctx.beginPath();
+			path(shapeOf(m));
+			ctx.stroke();
+		}
+		ctx.lineCap = 'butt';
+	}
+	for (const w of LAYERS.lakes) {
+		if (!onScreen(w, p) || (lean && !inScope(w)) || !traceShape(ctx, p, path, shapeOf(w), w)) continue;
+		ctx.fillStyle = waterColor(w);
+		ctx.fill();
+		if (moving) continue;
+		ctx.lineWidth = 0.6;
+		ctx.strokeStyle = COL.lakeEdge;
+		ctx.stroke();
+	}
+	ctx.lineCap = 'round';
+	for (const w of LAYERS.rivers) {
+		if (!onScreen(w, p) || (lean && !inScope(w))) continue;
+		ctx.beginPath();
+		path(shapeOf(w));
+		ctx.strokeStyle = waterColor(w);
+		ctx.lineWidth = waterRiverWidth(w, p);
+		ctx.stroke();
+	}
+	ctx.lineCap = 'butt';
+}
+
+/* ---------- World Waters' overlay: highlights, rings, flashes ---------- */
+// Light up a water: an area is filled, a river drawn thick, a tiny one gets its ring filled
+function fillWater(ctx, path, id, fill, alpha, stroke) {
+	const w = WATER_BY_ID.get(id);
+	if (!w) return;
+	const s = screen.get(id);
+	ctx.globalAlpha = alpha;
+	if (s && s.tiny) {
+		ctx.beginPath();
+		ctx.arc(s.x, s.y, RING, 0, TAU);
+		ctx.fillStyle = fill;
+		ctx.fill();
+	} else if (w.line) {
+		// a river: a wide glow, with a light core when it's the one asked about (stroke)
+		ctx.beginPath();
+		path(shapeOf(w));
+		ctx.lineCap = 'round';
+		ctx.lineJoin = 'round';
+		ctx.strokeStyle = fill;
+		ctx.lineWidth = waterRiverWidth(w, proj) + 6;
+		ctx.stroke();
+		if (stroke) {
+			ctx.globalAlpha = 1;
+			ctx.strokeStyle = stroke;
+			ctx.lineWidth = waterRiverWidth(w, proj);
+			ctx.stroke();
+		}
+		ctx.lineCap = 'butt';
+	} else if (traceShape(ctx, proj, path, shapeOf(w), w)) {
+		ctx.fillStyle = fill;
+		ctx.fill();
+		if (stroke) {
+			ctx.globalAlpha = 1;
+			ctx.beginPath();
+			path(edgesOf(w));
+			ctx.lineWidth = 1.6;
+			ctx.strokeStyle = stroke;
+			ctx.stroke();
+		}
+	}
+	ctx.globalAlpha = 1;
+}
+function drawWatersFx(ctx, p, path, now) {
+	let busy = false;
+	// where each water in the selection is on screen, and which are too small to click (the flat map projects the whole
+	// world, off the edges too: only the ones in the window count)
+	screen.clear();
+	for (const w of WATERS) {
+		if (!inScope(w) || !onScreen(w, p)) continue;
+		const pt = projectPoint(p, w.lp);
+		if (pt && pt[0] > -RING && pt[0] < layout.w + RING && pt[1] > -RING && pt[1] < layout.h + RING) screen.set(w.id, { x: pt[0], y: pt[1], tiny: isTinyWater(w, p), in: null });
+	}
+	const tid = targetId();
+	makeBubbles(tid);
+	if (hoverId && canHover && !moving) fillWater(ctx, path, hoverId, COL.hover, 1);
+	// answer flashes fade out
+	flashes = flashes.filter((fl) => now - fl.t0 < 900);
+	for (const fl of flashes) {
+		busy = true;
+		const a = 1 - (now - fl.t0) / 900;
+		fillWater(ctx, path, fl.id, fl.kind === 'reveal' ? COL.target : COL[fl.kind], 0.85 * a);
+	}
+	// the water being studied or asked about
+	if (tid) {
+		const pulse = session && state.mode !== 'study' && (session.phase === 'reveal' || state.format === 'type');
+		const a = pulse ? 0.55 + 0.3 * Math.sin(now / 260) : 0.78;
+		if (pulse) busy = true;
+		ctx.shadowColor = 'rgba(111, 208, 232, 0.8)';
+		ctx.shadowBlur = 14;
+		fillWater(ctx, path, tid, COL.target, a, '#bff0fb');
+		ctx.shadowBlur = 0;
+	}
+	// rings around waters too small to see, then the bubbles, with how many each holds
+	for (const [id, s] of screen) {
+		if (!s.tiny || s.in) continue;
+		ctx.beginPath();
+		ctx.arc(s.x, s.y, RING, 0, TAU);
+		ctx.fillStyle = 'rgba(111, 208, 232, 0.16)';
+		ctx.fill();
+		ctx.lineWidth = 1.3;
+		ctx.strokeStyle = statusRingColor(id);
+		ctx.stroke();
+	}
+	if (bubbles.length && !labelFont) labelFont = getComputedStyle(document.body).fontFamily;
+	ctx.textAlign = 'center';
+	ctx.textBaseline = 'middle';
+	for (const b of bubbles) {
+		ctx.beginPath();
+		ctx.arc(b.x, b.y, b.r, 0, TAU);
+		ctx.fillStyle = b.key === hoverBubble && canHover && !moving ? COL.hover : 'rgba(111, 208, 232, 0.22)';
+		ctx.fill();
+		ctx.lineWidth = 1.3;
+		ctx.strokeStyle = COL.ring;
+		ctx.stroke();
+		// on Easy, a share of the edge per water answered, green, yellow then red, clockwise from the top
+		const n = { ok: 0, close: 0, bad: 0 };
+		for (const id of b.ids) {
+			const st = statusOf(id);
+			if (st in n) n[st]++;
+		}
+		let a0 = -Math.PI / 2;
+		ctx.lineWidth = 2.2;
+		for (const k of ['ok', 'close', 'bad']) {
+			if (!n[k]) continue;
+			const a1 = a0 + (TAU * n[k]) / b.ids.length;
+			ctx.beginPath();
+			ctx.arc(b.x, b.y, b.r, a0, a1);
+			ctx.strokeStyle = COL[k];
+			ctx.stroke();
+			a0 = a1;
+		}
+		ctx.font = `600 ${b.ids.length > 99 ? 9 : 10}px ${labelFont}`;
+		ctx.fillStyle = COL.ring;
+		ctx.fillText(String(b.ids.length), b.x, b.y + 0.5);
+	}
+	placeCallout(p);
+	return busy;
+}
+// Group the rings that are close together (the one asked about or looked at, and any flashing, keep their own ring)
+function makeBubbles(tid) {
+	bubbles = [];
+	const own = new Set(flashes.map((fl) => fl.id));
+	if (tid) own.add(tid);
+	const groups = [];
+	for (const [id, s] of screen) {
+		s.in = null;
+		if (!s.tiny || own.has(id)) continue;
+		const g = groups.find((g) => Math.hypot(g.x0 - s.x, g.y0 - s.y) < BUBBLE);
+		if (g) g.ids.push(id);
+		else groups.push({ x0: s.x, y0: s.y, x: s.x, y: s.y, ids: [id] });
+	}
+	// then bubbles (and rings) that would touch join up
+	const radius = (n) => (n < 2 ? RING : RING + 3 + Math.min(6, Math.log2(n) * 1.5));
+	for (const g of groups) {
+		const pts = g.ids.map((id) => screen.get(id));
+		g.x = pts.reduce((a, q) => a + q.x, 0) / pts.length;
+		g.y = pts.reduce((a, q) => a + q.y, 0) / pts.length;
+	}
+	for (let i = 0; i < groups.length; i++)
+		for (let j = i + 1; j < groups.length; j++) {
+			const a = groups[i], c = groups[j];
+			if (Math.hypot(a.x - c.x, a.y - c.y) >= radius(a.ids.length) + radius(c.ids.length) + 6) continue;
+			const n = a.ids.length + c.ids.length;
+			a.x = (a.x * a.ids.length + c.x * c.ids.length) / n;
+			a.y = (a.y * a.ids.length + c.y * c.ids.length) / n;
+			a.ids.push(...c.ids);
+			groups.splice(j, 1);
+			j = i; // it has grown: look again at the others
+		}
+	for (const g of groups) {
+		if (g.ids.length < 2) continue;
+		const b = { key: g.ids[0], ids: g.ids, x: g.x, y: g.y, r: radius(g.ids.length) };
+		for (const id of g.ids) screen.get(id).in = b;
+		bubbles.push(b);
+	}
+}
+// Zoom in to a bubble's waters: to fit them, at least twice as close, at most eight times
+function openBubble(b) {
+	const ws = b.ids.map((id) => WATER_BY_ID.get(id));
+	const lon0 = ws[0].lp[0], lons = ws.map((w) => lon0 + ((((w.lp[0] - lon0 + 180) % 360) + 360) % 360) - 180), lats = ws.map((w) => w.lp[1]);
+	const pad = 0.6;
+	const box = [Math.min(...lons) - pad, Math.max(-80, Math.min(...lats) - pad), Math.max(...lons) + pad, Math.min(85, Math.max(...lats) + pad)];
+	const to = camForBox(box, state.view, 60);
+	to.zoom = Math.min(cam.zoom * 8, Math.max(cam.zoom * 2, to.zoom));
+	state.zoomArea = null;
+	renderZoom();
+	setHover(null);
+	flyTo(to);
+}
+// The waters' names (the Names button): oceans and seas first, on the spot nearest the middle of the view that fits, then
+// lakes and rivers once zoomed in, each from the zoom World Countries names it from; the ones in the selection first,
+// skipped where they'd overlap a ring or another name, left off while the map moves. Only in Explore and on a finished
+// round's map: in a quiz they'd be the answers.
+const namesShown = () => state.names && (state.mode === 'study' || !!review);
+function drawWaterNames(p) {
+	const ctx = lctx;
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	ctx.clearRect(0, 0, layout.w, layout.h);
+	if (moving || !namesShown()) return;
+	if (!labelFont) labelFont = getComputedStyle(document.body).fontFamily;
+	const f = free(), z = webZoom(p), ctr = [cam.lon, cam.lat], taken = [];
+	for (const [, s] of screen) if (s.tiny && !s.in) taken.push([s.x - RING - 2, s.y - RING - 2, s.x + RING + 2, s.y + RING + 2]);
+	for (const b of bubbles) taken.push([b.x - b.r - 2, b.y - b.r - 2, b.x + b.r + 2, b.y + b.r + 2]);
+	const fits = (b) =>
+		b[0] >= f.x0 + 4 && b[2] <= f.x1 - 4 && b[1] >= f.y0 + 4 && b[3] <= f.y1 - 4 &&
+		!taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+	ctx.textAlign = 'center';
+	ctx.textBaseline = 'middle';
+	ctx.lineJoin = 'round';
+	const place = (text, points, size, ocean) => {
+		ctx.font = `italic ${ocean ? 600 : 500} ${size}px ${labelFont}`;
+		if ('letterSpacing' in ctx) ctx.letterSpacing = ocean && !/[\u0600-\u06ff]/.test(text) ? '2px' : '0px';
+		const half = ctx.measureText(text).width / 2 + 2, h = size / 2 + 2;
+		for (const ll of points) {
+			const pt = projectPoint(p, ll);
+			if (!pt) continue;
+			const b = [pt[0] - half, pt[1] - h, pt[0] + half, pt[1] + h];
+			if (!fits(b)) continue;
+			taken.push(b);
+			ctx.lineWidth = 3;
+			ctx.strokeStyle = COL.labelHalo;
+			ctx.strokeText(text, pt[0], pt[1]);
+			ctx.fillStyle = ocean ? COL.oceanLabel : COL.label;
+			ctx.fillText(text, pt[0], pt[1]);
+			return true;
+		}
+		return false;
+	};
+	const inScopeFirst = (a, b) => Number(inScope(b)) - Number(inScope(a));
+	const spots = (w) => (w.lps || [w.lp]).slice().sort((a, b) => geoDistance(a, ctr) - geoDistance(b, ctr));
+	let n = 0;
+	for (const w of LAYERS.marine.slice().sort((a, b) => inScopeFirst(a, b) || a.rank - b.rank)) {
+		const ocean = w.k === 'ocean';
+		if ((ocean ? z < 1 : z < w.ml - 0.2) || !onScreen(w, p)) continue;
+		const name = waterTitle(w);
+		if (n < 80 && place(ocean ? name.toLocaleUpperCase(locale()) : name, spots(w), ocean ? 13 : w.rank <= 1 ? 12 : 11, ocean)) n++;
+	}
+	if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+	if (z < LABEL_MIN_ZOOM) return; // lakes and rivers: not on the whole-world view
+	const near = (w) => w.ml <= z + RIVER_LEAD && onScreen(w, p);
+	for (const w of LAYERS.lakes.filter(near).sort((a, b) => inScopeFirst(a, b) || a.rank - b.rank || b.area - a.area))
+		if (n < 40 && place(waterTitle(w), spots(w), w.rank <= 1 ? 12 : 11)) n++;
+	for (const w of LAYERS.rivers.filter(near).sort((a, b) => inScopeFirst(a, b) || a.rank - b.rank))
+		if (n < 70 && place(waterTitle(w), spots(w), 11)) n++;
 }
 
 /* ---------- shapes at the globe's rim ---------- */
@@ -835,6 +1354,19 @@ function projectPoint(p, ll) {
 	return pt && isFinite(pt[0]) ? pt : null;
 }
 const isTiny = (m, p) => m.small && m.area * p.scale() * p.scale() < 250;
+// World Waters: too small to see or click: a lake or strait a few pixels across, a river a few pixels long (or a lake so
+// narrow it can't be hit: Lake Como, the Finger Lakes; its width is its area over its length, its box's diagonal)
+const lengthOf = (w) => {
+	const [[x0, s], [x1, n]] = w.box;
+	return (w.len ??= Math.hypot(((x1 < x0 ? x1 + 360 : x1) - x0) * Math.cos(((s + n) / 2) * DEG), n - s) * DEG || 1e-9);
+};
+const isTinyWater = (w, p) => (w.line ? (w.km / 6371) * p.scale() < 28 : w.area * p.scale() ** 2 < 140 || (w.area / lengthOf(w)) * p.scale() < 4);
+// Rings closer than BUBBLE pixels are one bigger ring with how many it holds (there can be a couple of hundred small
+// lakes and rivers on the whole world, where the countries have some twenty small ones). A click on it zooms in to them.
+const BUBBLE = 40;
+/** @type {{ key: string, x: number, y: number, r: number, ids: string[] }[]} */
+let bubbles = [];
+let hoverBubble = null;
 function targetId() {
 	if (state.mode === 'study') return studySelected() ? study.items[study.index].id : null;
 	if (!session || !session.current || review) return null;
@@ -866,6 +1398,7 @@ function drawFx(now) {
 	const ctx = fctx, p = proj, path = geoPath(p, ctx);
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	ctx.clearRect(0, 0, layout.w, layout.h);
+	if (W) return drawWatersFx(ctx, p, path, now);
 	let busy = false;
 	// where each in-scope capital is on screen, and which countries are too small to click
 	screen.clear();
@@ -989,8 +1522,8 @@ function setCallout(id, title, sub, flag) {
 function placeCallout(p) {
 	const el = $('callout'), line = $('leaderLine');
 	if (!callout) return;
-	const c = BY_ID.get(callout.id);
-	const pt = c && projectPoint(p, [c.lon, c.lat]);
+	const c = itemById(callout.id);
+	const pt = c && projectPoint(p, W ? c.lp : [c.lon, c.lat]);
 	if (!pt) {
 		el.hidden = true;
 		$('leader').style.display = 'none';
@@ -1003,7 +1536,7 @@ function placeCallout(p) {
 	if (x + bw > f.x1 - 6) x = pt[0] - 22 - bw;
 	if (y < f.y0 + 4) y = pt[1] + 18;
 	// Images mode: keep the label off the country's own picture (the first corner that fits and is clear)
-	const pinPt = state.pins && c.fi != null && projectPoint(p, iconLL(c));
+	const pinPt = !W && state.pins && c.fi != null && projectPoint(p, iconLL(c));
 	if (pinPt) {
 		const h = PIN_SIZES[state.pinSize] / 2 + 6;
 		const clear = ([cx, cy]) => cx > pinPt[0] + h || cx + bw < pinPt[0] - h || cy > pinPt[1] + h || cy + bh < pinPt[1] - h;
@@ -1021,7 +1554,11 @@ function placeCallout(p) {
 }
 
 /* ---------------- picking ---------------- */
-function pickAt(x, y) {
+// What's under the pointer: { id, i } for a country (i: its shape), { water } for a lake (named, not a country), or
+// null. World Waters: { id } for a water, { land } for land, { bubble } for a ring of several small waters (pickWater).
+// tol: how near a river counts in World Waters, in pixels (more for a finger than a mouse)
+function pickAt(x, y, tol = 9) {
+	if (W) return pickWater(x, y, tol);
 	let best = null, bd = Infinity;
 	// 0. Images mode: a picture belongs to its country, even where it hangs over a neighbour (the top one wins)
 	for (let k = pinRects.length - 1; k >= 0; k--) {
@@ -1065,6 +1602,104 @@ function pickAt(x, y) {
 		}
 	}
 	return best ? { id: best, i: BY_ID.get(best).fi } : null;
+}
+
+// World Waters: the rivers on screen, as lines of points, for a click near one (worked out once per view)
+let riverCacheFor = null, riverCacheLevel = null;
+const riverCache = new Map();
+function riverOnScreen(w) {
+	if (riverCacheFor !== proj || riverCacheLevel !== waterLevel) {
+		riverCache.clear();
+		riverCacheFor = proj;
+		riverCacheLevel = waterLevel;
+	}
+	let lines = riverCache.get(w.id);
+	if (lines) return lines;
+	lines = [];
+	for (const part of shapeOf(w).geometry.coordinates) {
+		let cur = [];
+		for (const ll of part) {
+			const pt = projectPoint(proj, ll);
+			if (pt) cur.push(pt);
+			else {
+				if (cur.length > 1) lines.push(cur);
+				cur = [];
+			}
+		}
+		if (cur.length > 1) lines.push(cur);
+	}
+	riverCache.set(w.id, lines);
+	return lines;
+}
+function segDist(x, y, [ax, ay], [bx, by]) {
+	const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+	const k = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+	return Math.hypot(x - ax - k * dx, y - ay - k * dy);
+}
+function pickWater(x, y, tol) {
+	let best = null, bd = Infinity;
+	// 1. a ring around a small water, or a bubble of them
+	let bubble = null;
+	for (const [id, s] of screen) {
+		if (!s.tiny || s.in) continue;
+		const d = Math.hypot(s.x - x, s.y - y);
+		if (d <= RING + 4 && d < bd) {
+			bd = d;
+			best = id;
+		}
+	}
+	for (const b of bubbles) {
+		const d = Math.hypot(b.x - x, b.y - y);
+		if (d <= b.r + 4 && d < bd) {
+			bd = d;
+			bubble = b;
+		}
+	}
+	if (bubble) return { bubble };
+	if (best) return { id: best };
+	const ll = proj.invert([x, y]);
+	const onMap = ll && isFinite(ll[0]) && isFinite(ll[1]) && !(state.view === 'globe' && geoDistance(ll, [cam.lon, cam.lat]) >= Math.PI / 2);
+	const containing = (list) => {
+		let hit = null;
+		for (const w of list) if ((!hit || w.area < hit.area) && inBox(w.box, ll) && geoContains(shapeOf(w), ll)) hit = w;
+		return hit;
+	};
+	// a click inside a lake is the lake, not a river running through it (Lake Nasser, the Nile), unless only the river
+	// is in the selection
+	const lake = onMap ? containing(LAYERS.lakes) : null;
+	// 2. near a river (the ones in the selection first: they're drawn thicker)
+	for (const pass of [true, false]) {
+		if (lake && (inScope(lake) || !pass)) break;
+		for (const w of LAYERS.rivers) {
+			if (inScope(w) !== pass || !onScreen(w, proj)) continue;
+			for (const line of riverOnScreen(w))
+				for (let i = 1; i < line.length; i++) {
+					const d = segDist(x, y, line[i - 1], line[i]);
+					if (d < bd) {
+						bd = d;
+						best = w.id;
+					}
+				}
+		}
+		if (best && bd <= tol) return { id: best };
+		best = null;
+		bd = Infinity;
+	}
+	if (!onMap) return null;
+	// 3. a lake (it sits on the land)
+	if (lake) return { id: lake.id };
+	// 4. the land (the middle level of detail is plenty to tell land from water, and quick enough for hovering)
+	const feats = LOD.mid || LOD.low || LOD.xlow;
+	for (const m of META) if (inBox(m.box, ll) && geoContains(feats[m.i], ll)) return { land: m };
+	// 5. the sea: the smallest marine area there (a gulf before the sea around it)
+	const sea = containing(LAYERS.marine);
+	return sea ? { id: sea.id } : null;
+}
+// World Waters: a click on land names it
+function toastLand(m) {
+	const c = m.country;
+	const name = c ? nameOf(c) : m.name ? placeName(m.name) : null;
+	toast(name ? t('waters.land_is', { name }) : t('waters.land'));
 }
 
 /* ---------------- pointer and wheel ---------------- */
@@ -1135,7 +1770,12 @@ function endPointer(e) {
 	pointers.delete(e.pointerId);
 	if (pointers.size === 0) {
 		$('stage').classList.remove('dragging');
-		if (drag && !wasDrag && e.type === 'pointerup' && !spin.on) onMapClick(pickAt(x, y)); // the spinning globe is only for looking at
+		if (drag && !wasDrag && e.type === 'pointerup' && !spin.on) {
+			// (the spinning globe is only for looking at)
+			const hit = pickAt(x, y, e.pointerType === 'mouse' ? 9 : 18);
+			if (hit && hit.bubble) openBubble(hit.bubble); // World Waters: a ring of several zooms in to them, whatever the mode
+			else onMapClick(hit);
+		}
 		drag = null;
 	}
 }
@@ -1164,6 +1804,15 @@ function hoverAt(x, y) {
 	});
 }
 function setHover(hit) {
+	if (W) {
+		const id = hit && hit.id ? hit.id : null, bubble = hit && hit.bubble ? hit.bubble.key : null;
+		if (id === hoverId && bubble === hoverBubble) return;
+		hoverId = id;
+		hoverBubble = bubble;
+		$('stage').classList.toggle('hovering', !!(id || bubble));
+		invalidate(false);
+		return;
+	}
 	const idx = hit && hit.i != null ? hit.i : null;
 	if (idx === hoverIdx) return;
 	hoverIdx = idx;
@@ -1175,7 +1824,7 @@ function setHover(hit) {
 /* ---------------- study mode ---------------- */
 let study = null;
 function startStudy(selectId) {
-	const items = scopeCountries().sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale())); // A to Z in the language in use
+	const items = scopeCountries().sort((a, b) => itemName(a).localeCompare(itemName(b), locale())); // A to Z in the language in use
 	const at = items.findIndex((c) => c.id === selectId);
 	study = { items, index: Math.max(0, at), cleared: false };
 	showStudyItem(false);
@@ -1211,8 +1860,9 @@ function clearStudySelection() {
 const studySelected = () => state.mode === 'study' && !!study && study.items.length > 0 && !study.cleared;
 function studyPick(hit) {
 	if (!hit) return;
+	if (hit.land) return toastLand(hit.land);
 	if (!hit.id) return toastPlace(hit.i);
-	const c = BY_ID.get(hit.id);
+	const c = itemById(hit.id);
 	const at = study ? study.items.findIndex((x) => x.id === c.id) : -1;
 	if (at < 0) {
 		toast(S.outside(c, regionLabel()));
@@ -1228,6 +1878,7 @@ function toastPlace(i) {
 }
 // Bring a country into view if it isn't comfortably visible (always, for typed questions)
 function showCountry(c, forTyping) {
+	if (W) return showWater(c, forTyping);
 	const m = META[c.fi], f = free();
 	const pt = projectPoint(proj, [c.lon, c.lat]);
 	const area = m.area * proj.scale() ** 2;
@@ -1236,6 +1887,19 @@ function showCountry(c, forTyping) {
 	state.zoomArea = null;
 	renderZoom();
 	flyTo(camForCountry(c));
+}
+
+// World Waters: the same for a water (a river by its length, an area by its size)
+function showWater(w, forTyping) {
+	const f = free();
+	const pt = projectPoint(proj, w.lp);
+	const size = w.line ? (w.km / 6371) * proj.scale() : Math.sqrt(w.area) * proj.scale();
+	const facing = state.view === 'map' || geoDistance(w.lp, [cam.lon, cam.lat]) < 1.05;
+	const inside = facing && pt && pt[0] > f.x0 + 40 && pt[0] < f.x1 - 40 && pt[1] > f.y0 + 40 && pt[1] < f.y1 - 40;
+	if (inside && (!forTyping || (size > (w.line ? 90 : 30) && size < Math.max(f.fw, f.fh) * 1.4))) return;
+	state.zoomArea = null;
+	renderZoom();
+	flyTo(camForWater(w));
 }
 
 /* ---------------- image mode ---------------- */
@@ -1437,6 +2101,7 @@ async function pasteFromButton() {
 	toast('There’s no image on the clipboard. Right-click a picture and choose Copy image first.', 'bad');
 }
 function setPins(on) {
+	if (W) return; // Images mode is about countries
 	if (on === state.pins) return;
 	const go = () => {
 		state.pins = on;
@@ -1792,14 +2457,16 @@ function onMapClick(hit) {
 	if (!session || !session.current || session.busy) return;
 	if (state.format === 'type') {
 		// typed questions: clicks only say what you clicked
-		if (hit && !hit.id) toastPlace(hit.i);
+		if (hit && hit.land) toastLand(hit.land);
+		else if (hit && !hit.id) toastPlace(hit.i);
 		return;
 	}
 	if (!hit) return;
+	if (hit.land) return toastLand(hit.land);
 	if (!hit.id) return toastPlace(hit.i);
-	const c = BY_ID.get(hit.id);
+	const c = itemById(hit.id);
 	if (!inScope(c)) {
-		toast(t('outside', { name: nameOf(c), region: regionLabel() }), 'bad');
+		toast(t('outside', { name: itemName(c), region: regionLabel() }), 'bad');
 		return;
 	}
 	// Easy: a country already coloured green or red has been answered, so a click on it doesn't count
@@ -1814,7 +2481,7 @@ function onMapClick(hit) {
 		} else {
 			flash(c.id, 'bad');
 			sound.play('wrong');
-			toast(quiet() ? t('not_that_glow') : t('that_glow', { name: nameOf(c) }), 'bad');
+			toast(quiet() ? t('not_that_glow') : t('that_glow', { name: itemName(c) }), 'bad');
 		}
 		return;
 	}
@@ -1886,8 +2553,8 @@ const comeBack = (cur, after) => session.queue.splice(Math.min(after, session.qu
 function renderKnow() {
 	const hist = store.get('stats', {});
 	const knows = (h) => !!h && (h.length > 2 ? h[2] === 1 : h[0] > h[1]);
-	const n = COUNTRIES.filter((c) => knows(hist[`click:${c.id}`]) || knows(hist[`type:${c.id}`])).length;
-	$('know').textContent = t('progress', { n, m: COUNTRIES.length });   // (always there, from nought up: nothing appears as answers come in)
+	const n = items().filter((c) => knows(hist[`click:${c.id}`]) || knows(hist[`type:${c.id}`])).length;
+	$('know').textContent = t('progress', { n, m: items().length });   // (always there, from nought up: nothing appears as answers come in)
 }
 // close: right, but misspelled (Easy typing). It turns yellow and scores half a point.
 function gotIt(cur, note, close = false) {
@@ -1910,7 +2577,7 @@ function gotIt(cur, note, close = false) {
 	sound.play(close ? 'close' : 'correct', session.streak, { pan: panFor(cur) });
 	if (note) toast(note, close ? 'close' : 'ok');
 	else if (quiet()) toast(t('correct_short'), 'ok');
-	else if (state.format === 'click') toast(t('correct_that', { name: nameOf(cur) }), 'ok');
+	else if (state.format === 'click') toast(t('correct_that', { name: itemName(cur) }), 'ok');
 	session.busy = true;
 	renderPrompt();
 	invalidate();
@@ -1950,7 +2617,7 @@ function skip() {
 	session.attempts++;
 	sound.play('skip');
 	if (state.format === 'type') toast(S.fact(session.current));
-	else if (state.mode === 'test' && !quiet()) toast(t('it_was', { name: nameOf(session.current) }));
+	else if (state.mode === 'test' && !quiet()) toast(t('it_was', { name: itemName(session.current) }));
 	missed(session.current, false);
 	renderStats();
 }
@@ -2013,8 +2680,9 @@ function clearReview() {
 }
 function reviewPick(hit) {
 	if (!hit) return;
+	if (hit.land) return toastLand(hit.land);
 	if (!hit.id) return toastPlace(hit.i);
-	const c = BY_ID.get(hit.id);
+	const c = itemById(hit.id);
 	if (!review.status.get(c.id)) return toast(S.fact(c));
 	// the map's green / red already says how it went
 	calloutFor(c);
@@ -2214,15 +2882,42 @@ function renderRail() {
 		b.append(l, n);
 		return b;
 	};
-	// the chosen continent (or the continent of the chosen subregion) lists its subregions under it
-	const open = REGION[state.region].parent || state.region;
-	for (const r of REGIONS) {
-		kids.push(button(r, false));
-		if (r.key === open) for (const s of SUBREGIONS) if (s.parent === r.key) kids.push(button(s, true));
+	if (W) kids.push(...waterRail());
+	else {
+		// the chosen continent (or the continent of the chosen subregion) lists its subregions under it
+		const open = REGION[state.region].parent || state.region;
+		for (const r of REGIONS) {
+			kids.push(button(r, false));
+			if (r.key === open) for (const s of SUBREGIONS) if (s.parent === r.key) kids.push(button(s, true));
+		}
 	}
 	$('rail').replaceChildren(...kids);
 	const rail = $('rail'), sel = rail.querySelector('[aria-pressed="true"]');
 	if (sel && rail.scrollWidth > rail.clientWidth) rail.scrollLeft = Math.max(0, sel.offsetLeft - 24);
+}
+// World Waters' list: all the waters, then each kind of water, biggest first; the chosen kind lists its oceans (or, for
+// lakes and rivers, its continents) under it, as a chosen continent lists its regions
+function waterRail() {
+	const button = (key, label, sub) => {
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.dataset.region = key;
+		if (sub) b.className = 'sub';
+		b.setAttribute('aria-pressed', String(state.region === key));
+		const l = document.createElement('span');
+		l.textContent = label;
+		const n = document.createElement('em');
+		n.textContent = String(WATERS.filter((w) => inSelection(w, key)).length);
+		b.append(l, n);
+		return b;
+	};
+	const open = state.region.split('.')[0];
+	const out = [button('all', t('waters.group.all'), false)];
+	for (const g of GROUPS) {
+		out.push(button(g, t('waters.group.' + g), false));
+		if (g === open) for (const s of subsOf(g)) if (WATERS.some((w) => inSelection(w, `${g}.${s}`))) out.push(button(`${g}.${s}`, partName(g, s), true));
+	}
+	return out;
 }
 $('rail').addEventListener('click', (e) => {
 	const b = e.target.closest('button[data-region]');
@@ -2319,6 +3014,8 @@ function renderDock() {
 	$('giveUpBtn').hidden = !nav;
 	$('skipBtn').hidden = study || nav || !!review;
 	$('skipBtn').textContent = state.mode === 'test' ? t('skip') : t('show_me');
+	// World Waters: the Names button names the waters, so it's off in Learn and Test, where they'd be the answers
+	if (W) $('namesBtn').disabled = state.mode !== 'study' && !review;
 }
 function renderBest() {
 	// Learn and Test: the best here in that mode. Explore: the best test here, so going through the regions shows
@@ -2434,8 +3131,10 @@ $('search').addEventListener('input', () => {
 	}
 	// other names for a country count too ("turkey" finds Türkiye)
 	// the names in the language in use count, and the English ones
-	const hits = COUNTRIES.filter((c) => [nameOf(c), capitalOf(c), c.name, c.capital, ...(c.alts || []), ...(COUNTRY_WORDS[c.id] || [])].some((s) => norm(s).includes(q)))
-		.sort((a, b) => Number(!norm(nameOf(a)).startsWith(q)) - Number(!norm(nameOf(b)).startsWith(q)) || nameOf(a).localeCompare(nameOf(b), locale()))
+	// (World Waters: its waters, by every name that counts as a typed answer)
+	const words = (c) => (W ? S.forms(c) : [nameOf(c), capitalOf(c), c.name, c.capital, ...(c.alts || []), ...(COUNTRY_WORDS[c.id] || [])]);
+	const hits = items().filter((c) => words(c).some((s) => norm(s).includes(q)))
+		.sort((a, b) => Number(!norm(itemName(a)).startsWith(q)) - Number(!norm(itemName(b)).startsWith(q)) || itemName(a).localeCompare(itemName(b), locale()))
 		.slice(0, 12);
 	list.replaceChildren(
 		...hits.map((c) => {
@@ -2443,14 +3142,14 @@ $('search').addEventListener('input', () => {
 			const b = document.createElement('button');
 			b.type = 'button';
 			const a = document.createElement('span');
-			a.textContent = nameOf(c);
+			a.textContent = itemName(c);
 			const d = document.createElement('span');
-			d.textContent = capitalOf(c);
+			d.textContent = W ? t('waters.kind.' + c.k) : capitalOf(c);
 			b.append(a, d);
 			b.addEventListener('click', () => {
 				if (!inScope(c)) {
-					state.region = 'world';
-					store.set('region', 'world');
+					state.region = W ? 'all' : 'world';
+					store.set('region', state.region);
 					renderRail();
 				}
 				startStudy(c.id);
@@ -2561,7 +3260,7 @@ function setDialog(id) {
 // The keys: the text is a row of "<kbd>key</kbd> what it does" parts joined by " · " (our own markup, from the text table).
 // Images mode is listed here, last; the hint line under the map leaves it out.
 function renderKeys() {
-	const rows = (t('keys') + (window.SiteSound ? ' · ' + t('keys_sound') : '') + ' · ' + t('keys_images')).split(/\s*·\s*/).filter(Boolean);
+	const rows = (t('keys') + (window.SiteSound ? ' · ' + t('keys_sound') : '') + (W ? '' : ' · ' + t('keys_images'))).split(/\s*·\s*/).filter(Boolean);
 	$('keysList').replaceChildren(...rows.map((html) => {
 		const li = document.createElement('li');
 		li.innerHTML = html;
@@ -2699,6 +3398,7 @@ $('homeLink').addEventListener('click', (e) => {
 // it again; Esc stops it and puts the view back. You can still drag and zoom; clicks don't select
 // anything. Not listed in the key hints.
 function spinKey() {
+	if (W) return; // (it's about the capitals)
 	if (spin.on) {
 		spin.level = (spin.level % 3) + 1;
 		if (spin.paused) pauseSpin(); // faster from a pause starts it again
@@ -2916,7 +3616,9 @@ document.addEventListener('keydown', (e) => {
 		frameRegion();
 		sound.play('zoom');
 	} else if (e.key === 'm' || e.key === 'M') setSound(!soundOn(), true);
-	else if (e.key === 'l' || e.key === 'L') setNames(!state.names, true);
+	else if (e.key === 'l' || e.key === 'L') {
+		if (!$('namesBtn').disabled) setNames(!state.names, true);
+	}
 	else if (e.key === '?') setDialog('keys');
 	else if (e.key === 'i' || e.key === 'I') setPins(!state.pins); // Images mode (in the Keys window, not in the key hints)
 	else if (e.key === 's' || e.key === 'S') spinKey(); // the hidden spinning globe (globe view only; not listed either)
@@ -2928,6 +3630,8 @@ document.addEventListener('keydown', (e) => {
 // Say a place: a region ("Europe"), a subregion or area ("West Africa", "Caribbean"), any country ("Japan"),
 // "globe" / "flat map", "zoom in" / "zoom out", or "world". A command only fires when the whole
 // phrase is a command. Capitals aren't commands, so voice can't answer a question for you.
+// World Waters: any water too ("Danube", "Mediterranean"), but not during a round, where its name is the answer.
+// A country keeps its own name ("Niger", "Chad"); its river or lake is "Niger River", "Lake Chad".
 // Uses the browser's own speech recognition (Chrome, Edge, Safari; not Firefox).
 const AREA_WORDS = {
 	world: ['world', 'whole world', 'the world', 'earth', 'everything', 'whole map'],
@@ -3005,6 +3709,7 @@ const voiceForm = (s) => norm(s).replace(/s$/, '');
 const VOICE_LOOKUP = new Map();
 function buildVoice() {
 	for (const [k, list] of Object.entries(AREA_WORDS)) for (const w of list) VOICE_LOOKUP.set(voiceForm(w), { area: k });
+	if (W) for (const w of WATERS) for (const f of nameForms(w)) VOICE_LOOKUP.set(voiceForm(f), { water: w.id }); // (voice is English)
 	for (const c of COUNTRIES) VOICE_LOOKUP.set(voiceForm(c.name), { country: c.id });
 	for (const [id, list] of Object.entries(COUNTRY_WORDS)) for (const w of list) VOICE_LOOKUP.set(voiceForm(w), { country: id });
 	for (const w of ['globe', 'the globe', '3d', 'three d', 'globe view', 'sphere', 'ball']) VOICE_LOOKUP.set(voiceForm(w), { view: 'globe' });
@@ -3139,6 +3844,16 @@ function voiceDo(cmd, text) {
 	if (cmd.area) {
 		frameArea(cmd.area);
 		what = AREAS[cmd.area].label;
+	} else if (cmd.water) {
+		const w = WATER_BY_ID.get(cmd.water);
+		if (session && !review && state.mode !== 'study') {
+			voiceStatus(t('voice_no_names', { text }), 'bad');
+			return;
+		}
+		state.zoomArea = null;
+		renderZoom();
+		flyTo(camForWater(w));
+		what = waterTitle(w);
 	} else if (cmd.country) {
 		const c = BY_ID.get(cmd.country);
 		if (S.namesAnswer && session && !review && state.mode !== 'study') {
@@ -3189,12 +3904,12 @@ function namesCredit() {
 }
 function onLanguage() {
 	namesCredit();
-	if (COUNTRIES.length) checkAnswer = makeChecker(S, COUNTRIES);
+	if (items().length) checkAnswer = makeChecker(S, items());
 	renderRail();
 	renderZoom();
 	renderAll();
 	if (callout) {
-		const c = BY_ID.get(callout.id);
+		const c = itemById(callout.id);
 		if (c && !review) calloutFor(c);
 		else if (c) setCallout(c.id, S.callout(c).title, S.callout(c).sub, S.callout(c).flag);
 	}
@@ -3242,7 +3957,7 @@ if (window.ResizeObserver) {
 /* ---------------- boot ---------------- */
 async function boot() {
 	const bar = $('loadBar');
-	const [countries, xlow, language] = await Promise.all([
+	const [countries, xlow, language, waters] = await Promise.all([
 		fetch(DATA + 'countries.json').then((r) => {
 			if (!r.ok) throw new Error('HTTP ' + r.status);
 			return r.json();
@@ -3252,12 +3967,20 @@ async function boot() {
 			return r.json();
 		}),
 		SiteLanguage.open({ layers: [{ text: EN, files: new URL('lang/', import.meta.url) }], prefix: S.key }),
+		// World Waters: its waters, the shapes light enough to load with the page (waters-high.json comes after)
+		W
+			? fetch(WATER_DATA + 'waters.json').then((r) => {
+				if (!r.ok) throw new Error('HTTP ' + r.status);
+				return r.json();
+			})
+			: null,
 	]);
 	bar.value = 0.8;
 	COUNTRIES = countries;
 	for (const c of COUNTRIES) BY_ID.set(c.id, c);
 	useLanguage(language);
-	checkAnswer = makeChecker(S, COUNTRIES);
+	if (W) useWaters(waters);
+	checkAnswer = makeChecker(S, items());
 	namesCredit();
 	language.onChange(onLanguage);
 	LOD.xlow = useTopology(xlow);
@@ -3268,8 +3991,13 @@ async function boot() {
 	renderSegs();
 	setCardSize(shared.get('cardScale', 1), false);
 	resize();
-	Object.assign(cam, camForBox(AREAS[state.region].box));
-	state.zoomArea = state.region;
+	if (W) {
+		Object.assign(cam, camForBox(SEL_BOX[state.region] || null));
+		state.zoomArea = SEL_BOX[state.region] ? null : 'world';
+	} else {
+		Object.assign(cam, camForBox(AREAS[state.region].box));
+		state.zoomArea = state.region;
+	}
 	renderZoom();
 	updateProj();
 	$('loading').hidden = true;
@@ -3277,8 +4005,9 @@ async function boot() {
 	renderKnow();
 	welcome();
 	if (state.pins) loadPins();
-	loadWater('low').catch(() => {});
-	loadSeas().catch(() => {});
+	// the lakes, rivers and seas' names World Capitals, Countries and Flags draw (World Waters draws its own)
+	if (!W) loadWater('low').catch(() => {});
+	if (!W) loadSeas().catch(() => {});
 	// more detail in the background
 	const more = (name) =>
 		fetch(`${DATA}map-${name}.json`)
@@ -3290,12 +4019,14 @@ async function boot() {
 	more('low')
 		.then(() => more('mid'))
 		.then(() => refreshMeta(LOD.mid))
+		.then(() => W && fetch(WATER_DATA + 'waters-high.json').then((r) => r.json()).then(useWatersHigh))
 		.catch(() => {});
 	if (location.hash === '#selftest') {
 		window.__capitalAtlas = {
 			state, cam, COUNTRIES, BY_ID, META, LOD, pickAt, setView, setMode, setFormat, startSession, submitAnswer, onMapClick, frameArea,
 			parseVoice, checkAnswer, free, getSession: () => session, getStudy: () => study, getReview: () => review, setSheet, sheetOpen, setDialog, card, project: (ll) => projectPoint(proj, ll),
 			camForCountry, screen, geoContains, bestFeats, waterAt, WATER, webZoom, getHoverIdx: () => hoverIdx, targetId, S,
+			WATERS, WATER_BY_ID, LAYERS, camForWater, pickWater, bubbles: () => bubbles, openBubble, waterTitle, inScope,
 			PINS, iconLL, setPins, removePin, setPinSize, pinRects: () => pinRects, loadPins, landMiddle,
 			pinFromUrl: (url, id) => pinPicture(urlImage(url), id),
 			spin, looping: () => !!raf, getMoving: () => moving,
