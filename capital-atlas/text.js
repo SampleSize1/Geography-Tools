@@ -273,7 +273,7 @@ export const EN = {
 	'waters.find': 'Find a water',
 	'waters.search_ph': 'Ocean, sea, lake or river, e.g. Nile',
 	// {ne} is the link to Natural Earth
-	'waters.credit': 'Map: {ne} (public domain). Oceans, seas, lakes and rivers from Natural Earth too. First version by {vm}. Made by @samplesize_1.', // {vm}: Vad Myro, linked
+	'waters.credit': 'Map: {ne} (public domain). Oceans, seas, lakes and rivers from Natural Earth too. Created by {vm}. Adapted and maintained by @samplesize_1.', // {vm}: Vad Myro, linked
 	'waters.reset_title': 'Back to the waters you’re studying (Esc)',
 	'waters.voice_title': 'Voice commands (V). Say a place, like “Mediterranean”, “Danube” or “Europe”, or “globe” / “map”.',
 	'waters.voice_no_names': '“{text}”: the names of waters aren’t commands during a quiz here',
