@@ -363,6 +363,61 @@ export const EN = {
 	'waters.type_reveal.sound': 'The glowing sound is',
 	'waters.type_reveal.lake': 'The glowing lake is',
 	'waters.type_reveal.river': 'The glowing river is',
+
+	/* ---------- World Cities (its own words for what the others say about countries) ---------- */
+	'cities.sub': 'Find the world’s biggest cities',
+	'cities.map_aria': 'Map of the world. Drag to move, scroll or pinch to zoom, click a city’s ring to select it.',
+	'cities.r_hint': 'Click any city to see how it went.',
+	'cities.fmt_click': 'Click the city',
+	'cities.fmt_type': 'Type the city',
+	'cities.find': 'Find a city',
+	'cities.search_ph': 'City or country, e.g. Lagos',
+	'cities.credit': 'Map: {ne} (public domain). Cities: United Nations, {un} (CC BY 3.0 IGO), named after Natural Earth’s places. Made by @samplesize_1.', // {un}: World Urbanization Prospects 2025, linked
+	'cities.names_credit': 'Names in other languages: Unicode CLDR (countries) and Natural Earth, from Wikidata (cities).',
+	'cities.voice_title': 'Voice commands (V). Say a place, like “Lagos”, “Japan” or “Europe”, or “globe” / “map”.',
+	'cities.voice_no_names': '“{text}”: city names aren’t commands during a quiz here',
+	'cities.voice_listening': 'Listening… say “Lagos”, “Japan”, “globe” or “map”',
+	'cities.keys': '<kbd>←</kbd><kbd>→</kbd> previous / next · <kbd>1</kbd>–<kbd>0</kbd> zoom · <kbd>+</kbd><kbd>−</kbd> zoom in / out · <kbd>Esc</kbd> deselect, then back to the selection · <kbd>G</kbd> globe / flat map · <kbd>V</kbd> voice · <kbd>L</kbd> names · <kbd>C</kbd> clean view',
+	'cities.names_title': 'Names of the cities on the map (L), in Explore and on a finished round’s map',
+	'cities.names_on': 'City names on.',
+	'cities.names_off': 'City names off.',
+	'cities.pick_country': 'Pick a city',
+	'cities.study_meta_all': { one: '{n} city · click it, or → to carry on', other: '{n} cities · click one, or ← → to carry on' },
+	'cities.study_meta': '{i} of {n} · ← → to move, or click any city',
+	'cities.no_countries': 'No cities in this selection',
+	'cities.not_that_glow': 'Not that one. Click the glowing city.',
+	'cities.that_glow': 'That’s {name}. Click the glowing city.',
+	'cities.here_it_is': 'Here it is. Click the glowing city',
+	'cities.hint_practice': 'Misses come back until you get them right. Cities you’ve missed before come up first.',
+	'cities.hint_test': 'Every city in the selection once, timed. Your best score is saved for each selection.',
+	'cities.hint_click_easy': 'Cities you’ve answered stay green or red, and a wrong click tells you which city it was.',
+	'cities.hint_type_easy': 'Guess as often as you like, skip back and forth (Enter with nothing typed skips), or give up to see the answer. A small misspelling turns the city yellow and counts as half a point.',
+	'cities.study_hint': 'Step through each city with the arrows, or click any city to see its name, country and size. No score.',
+	'cities.click_hint': 'You get a city’s name; click it on the map. Every city has a ring; a ring with a number holds several close together: click it to zoom in.',
+	'cities.type_hint': 'A city lights up; type its name. Accents don’t matter, and its own spelling counts too (Moskva, Roma). On Easy, a small spelling slip counts as half a point.',
+	'cities.type_hard_hint': 'One try per city, spelled right (accents and capital letters don’t matter). Enter with nothing typed gives up.',
+	'cities.placeholder': 'Type the city',
+	'cities.click_ask': 'Click the city',
+	'cities.type_ask': 'Type the name of',
+	'cities.the_glowing': 'the glowing city',
+	'cities.type_reveal': 'The glowing city is',
+	'cities.former': '{typed} is an old name.',
+	'cities.other': '{name} is somewhere else.',
+	'cities.tell': 'This is {name}.',
+	'cities.fact': 'That’s {name}.',
+	'cities.outside': 'That’s {name}, outside {region}.',
+	'cities.miss_click': 'That’s {clicked}.',
+	'cities.land_is': 'That’s {name}. Click a city’s ring.',
+	'cities.land': 'Click a city’s ring.',
+	// what Explore and a revealed answer say about a city: its country and its size ({pop}: "33.4 million", in the
+	// language in use)
+	'cities.tip': '{country}. {pop} people live in its urban area (UN estimate, 2025).',
+	'cities.tip_capital': '{country}, capital city. {pop} people live in its urban area (UN estimate, 2025).', // (a label: “the capital of {country}” would need “the” before some names, and a case in some languages)
+	// the Size row: which cities, by how many people live in each ({size}: "10M", in the language in use)
+	'cities.size': 'Size',
+	'cities.size_n': '{size}+',
+	'cities.size_part': { one: '{n} city here of {size} people or more.', other: '{n} cities here of {size} people or more.' },
+	'cities.size_hint': 'The UN counts a city the same way in every country: the whole area around it where at least 1,500 people live on each square kilometre. Suburbs and towns that have grown into it count too, so the figures are bigger than a city’s own limits, and a city that has grown into a bigger one is part of it.',
 	// note.<id> (a capital's note, from countries.json) and flag.<id> (subjects.js) are added below
 };
 
@@ -378,6 +433,9 @@ export const t = (key, vars) => (L ? L.t(key, vars) : key);
 // its code ('fr'), and its BCP 47 tag for sorting and capital letters ('zh-Hant')
 export const lang = () => (L ? L.code : 'en');
 export const locale = () => (L ? L.locale : 'en');
+// Numbers in the language in use, written as this page's other numbers are: 0–9 in Arabic, Bengali and Urdu (as the
+// site writes them), Persian's own digits in Persian
+export const numbers = (/** @type {Intl.NumberFormatOptions} */ opts) => new Intl.NumberFormat(['ar', 'bn', 'ur'].includes(lang()) ? locale() + '-u-nu-latn' : locale(), opts);
 // A translated text that has no English key here (the notes: their English is in countries.json and
 // subjects.js), or undefined
 export const uiText = (key) => names().ui?.[key];
@@ -416,3 +474,29 @@ function twinsNow() {
 	return ids;
 }
 export const waterTitle = (/** @type {any} */ w) => (twinsNow().has(w.id) ? `${waterName(w.n)} (${w.n})` : waterName(w.n));
+
+/* ---------------- World Cities' names ---------------- */
+// A city's name in the language in use is "cities" in lang/<code>.json, by its id (tools-src/capital-atlas/lang.mjs,
+// from tools-src/city-atlas/names.json): Natural Earth's, from Wikidata, and a capital's the same as World Capitals'.
+// Where two cities have the same name (the two Hyderabads, the two Valencias), each says its country in brackets,
+// "Hyderabad (Pakistan)", so a question can only mean one. useCityList(list) is told the cities once they've loaded
+// (each with its `country`).
+/** @type {any[]} */
+let CITY_LIST = [];
+/** @type {{ code: string, ids: Set<string> } | null} */
+let cityTwins = null;
+export function useCityList(/** @type {any[]} */ list) {
+	CITY_LIST = list;
+	cityTwins = null;
+}
+export const cityName = (/** @type {any} */ c) => names().cities?.[c.id]?.[0] || c.n;
+// every name of a city's that counts as a typed answer in this language (English ones count too: see subjects.js)
+export const cityForms = (/** @type {any} */ c) => names().cities?.[c.id] || [];
+function cityTwinsNow() {
+	if (cityTwins && cityTwins.code === lang()) return cityTwins.ids;
+	const count = new Map();
+	for (const c of CITY_LIST) count.set(plainName(cityName(c)), (count.get(plainName(cityName(c))) || 0) + 1);
+	cityTwins = { code: lang(), ids: new Set(CITY_LIST.filter((c) => count.get(plainName(cityName(c))) > 1).map((c) => c.id)) };
+	return cityTwins.ids;
+}
+export const cityTitle = (/** @type {any} */ c) => (cityTwinsNow().has(c.id) && c.country ? `${cityName(c)} (${nameOf(c.country)})` : cityName(c));

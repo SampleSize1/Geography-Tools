@@ -1,0 +1,16 @@
+World Cities (city-atlas/data/cities.json) uses data from:
+
+United Nations, Department of Economic and Social Affairs, Population Division (2025).
+World Urbanization Prospects 2025: Summary of Results, dataset, file 21 (WUP2025-F21-DEGURBA-Cities_Pop):
+populations of cities by the Degree of Urbanisation. https://population.un.org/wup/
+
+Licensed under the Creative Commons Attribution 3.0 IGO licence (CC BY 3.0 IGO):
+https://creativecommons.org/licenses/by/3.0/igo/
+("The contents of the WUP report and its associated data are published under the Creative Commons license
+CC BY 3.0 IGO": World Urbanization Prospects 2025, Frequently Asked Questions, question 43.)
+
+Changes made: only the cities of 1,000,000 people or more in 2025 are kept, each with its code, country, centre and
+2025 figure as the UN gives them; a city whose name is not the name of a place Natural Earth has within 30 km of the
+UN's centre is left out, and some names are spelled as the city is usually written in English (each change and its
+reason is listed in city-atlas/CITIES.md). The selection and names are this site's work and are not endorsed by the
+United Nations.

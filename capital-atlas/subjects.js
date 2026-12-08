@@ -1,11 +1,13 @@
 // @ts-check
-// What the tool asks about each country. World Capitals, World Countries, World Flags and World Waters are one tool
-// (app.js: the map, the regions, Study / Practice / Test, click and type questions) with four subjects.
+// What the tool asks about each country. World Capitals, World Countries, World Flags, World Waters and World Cities are
+// one tool (app.js: the map, the regions, Study / Practice / Test, click and type questions) with five subjects.
 // Each page says which with <html data-subject="…">: no attribute means World Capitals. What differs between them is
 // here, and nothing here touches the page; the words are in text.js. World Waters asks about waters, not countries:
 // what it knows about them is waters.js, and app.js draws and picks them where it has `W` (its README says where).
-import { t, nameOf, capitalOf, nameForms as localNames, capitalForms as localCapitals, uiText, waterName, waterTitle } from './text.js';
+// World Cities asks about cities: cities.js, and app.js's `C`.
+import { t, nameOf, capitalOf, nameForms as localNames, capitalForms as localCapitals, uiText, waterName, waterTitle, numbers, cityTitle, cityForms } from './text.js';
 import { nameForms as waterForms, FORMER as WATER_FORMER } from './waters.js';
+import { nameForms as cityNameForms } from './cities.js';
 
 /* ---------------- typed answers ---------------- */
 // Letters only, accents off, lower case: "São Tomé" -> "saotome". Letters of any alphabet count (Москва,
@@ -242,7 +244,44 @@ const waters = {
 	typeReveal: (w) => ({ eyebrow: t('waters.type_reveal.' + w.k), name: waterTitle(w), tip: t('type_it') }),
 	hint: (k) => t('waters.' + k + '_hint'),
 };
-export const SUBJECTS = { capitals, countries, flags, waters };
+// World Cities: the world's biggest cities (each `c` here is a city from ../city-atlas/data/cities.json: id, n its English
+// name, p thousands of people in 2025, cap if it is its country's capital; app.js gives each its `country`). Its
+// country and size go with it in Explore and once it is answered, never in the question.
+/** "33.4 million", in the language in use @param {any} c */
+export const cityPeople = (c) => numbers({ notation: 'compact', compactDisplay: 'long', maximumSignificantDigits: 3 }).format(c.p * 1000);
+/** @param {any} c */
+const cityAbout = (c) => t(c.cap ? 'cities.tip_capital' : 'cities.tip', { country: nameOf(c.country), pop: cityPeople(c) });
+const cities = {
+	key: 'cities',
+	tool: 'city-atlas',
+	name: 'World Cities',
+	answer: (c) => cityTitle(c),
+	// what counts: its names in the language in use (with the country in brackets where two share one), its English names
+	// and the UN's own spelling (cities.js)
+	forms: (c) => [...cityForms(c), cityTitle(c), ...cityNameForms(c)],
+	former: (c) => c.o || [],
+	formerMsg: (typed) => t('cities.former', { typed }),
+	otherMsg: (o) => t('cities.other', { name: cityTitle(o) }),
+	tell: (c) => t('cities.tell', { name: cityTitle(c) }),
+	fact: (c) => t('cities.fact', { name: cityTitle(c) }),
+	outside: (c, region) => t('cities.outside', { name: cityTitle(c), region }),
+	missClick: (c, clicked) => t('cities.miss_click', { name: cityTitle(c), clicked: cityTitle(clicked) }),
+	callout: (c) => ({ title: cityTitle(c), sub: nameOf(c.country) }),
+	label: (c) => cityTitle(c),
+	dots: false,
+	waterNames: false, // the Names button names the cities, only in Explore and on a finished round's map
+	around: [9, 6],
+	lightTyped: true,
+	namesAnswer: false, // (a city's name can't be said mid-quiz: voiceDo)
+	placeholder: () => t('cities.placeholder'),
+	study: (c) => ({ name: cityTitle(c), tip: cityAbout(c) }),
+	clickAsk: (c) => ({ eyebrow: t('cities.click_ask'), name: cityTitle(c) }),
+	clickReveal: (c) => ({ eyebrow: t('cities.here_it_is'), name: cityTitle(c), tip: cityAbout(c) }),
+	typeAsk: () => ({ eyebrow: t('cities.type_ask'), name: t('cities.the_glowing') }),
+	typeReveal: (c) => ({ eyebrow: t('cities.type_reveal'), name: cityTitle(c), tip: join(t('type_it'), cityAbout(c)) }),
+	hint: (k) => t('cities.' + k + '_hint'),
+};
+export const SUBJECTS = { capitals, countries, flags, waters, cities };
 export const subjectFor = (key) => SUBJECTS[key] || capitals;
 
 /* ---------------- checking a typed answer ---------------- */

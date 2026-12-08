@@ -1,0 +1,323 @@
+<!doctype html>
+<!-- Made from World Capitals' page by tools-src/capital-atlas/pages.mjs: edit that page, not this one -->
+<html lang="en" data-subject="cities">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0f14">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="World Cities">
+<meta property="og:description" content="Learn where the world’s biggest cities are, on a 3D globe or a flat map. Explore, learn and timed tests, for the 459 cities of a million people or more. Free, by SampleSize_1.">
+<meta property="og:url" content="https://samplesize1.com/tools/city-atlas/">
+<meta property="og:image" content="https://samplesize1.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>World Cities</title>
+<meta name="description" content="Learn where the world’s biggest cities are, on a 3D globe or a flat map. Explore, learn and timed tests, for the 459 cities of a million people or more. Free, by SampleSize_1.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../shell/shell.css">
+<link rel="stylesheet" href="../capital-atlas/style.css">
+<!-- Languages for the tools on this site (picking one, the menu, saving the choice) -->
+<script src="../js/language.js"></script>
+
+<div id="stage">
+  <canvas id="map" tabindex="0" aria-label="Map of the world. Drag to move, scroll or pinch to zoom, click a country to select it." data-i18n-aria="map_aria"></canvas>
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+</div>
+<svg id="leader" aria-hidden="true"><line id="leaderLine" x1="0" y1="0" x2="0" y2="0"></line></svg>
+<div class="callout" id="callout" dir="auto" hidden></div>
+
+<div class="ui">
+  <div class="brand">
+    <div class="lockup">
+      <!-- the SampleSize_1 logo (the [1] mark), drawn in this tool's blue; links back to the main site -->
+      <a class="home" id="homeLink" href="https://samplesize1.com/" aria-label="SampleSize_1 home page" data-i18n-aria="home_aria">
+        <svg class="logo-mark" viewBox="516 555 968 888" fill="currentColor" aria-hidden="true" focusable="false">
+          <path d="M516 555H772V670H663V1328H772V1443H516Z"></path>
+          <path d="M1484 555H1227V670H1335V1328H1227V1443H1484Z"></path>
+          <path d="M864 733L1092 698V1320H964V823L864 840Z"></path>
+        </svg>
+      </a>
+      <div class="mark">WORLD <span>CITIES</span> <i class="beta" title="Still being tested: tell me what breaks">Beta</i></div>
+    </div>
+    <div class="sub" data-i18n="sub">Find the world’s biggest cities</div>
+  </div>
+
+  <div class="prompt" id="prompt" aria-live="polite">
+    <!-- Previous and Next (Explore), either side of the name card -->
+    <button class="flank prev" id="prevBtn" type="button" aria-label="Previous" data-i18n-aria="prev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button class="flank next" id="nextBtn" type="button" aria-label="Next" data-i18n-aria="next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <div class="eyebrow" id="pEyebrow" data-i18n="loading">Loading</div>
+    <div class="pname" id="pName" dir="auto" data-i18n="world_map">World map</div>
+    <div class="pmeta" id="pMeta">&nbsp;</div>
+    <div class="pbar" id="pBarWrap"><i id="pBar"></i></div>
+    <span class="pill" id="rBest" data-i18n="result_best" hidden>New best</span>
+    <!-- Extra lines (a tip, the answer box, the results) hang below the card instead of growing it,
+         so the map underneath never moves. -->
+    <div class="pmore" id="pMore" hidden>
+      <div class="ptip" id="pTip" dir="auto" hidden></div>
+      <form class="answer" id="answerForm" hidden autocomplete="off">
+        <input id="answer" type="text" placeholder="Type the city" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Your answer" data-i18n-aria="answer_aria" dir="auto">
+        <button class="btn primary" type="submit" data-i18n="enter">Enter</button>
+      </form>
+      <!-- Images mode: put a picture on the selected country -->
+      <div class="pinbar" id="pinBar" hidden>
+        <button class="btn" id="pinPaste" type="button" title="Paste a copied image onto this country">Paste image</button>
+        <button class="btn" id="pinUpload" type="button" title="Choose an image file for this country">Upload</button>
+        <button class="btn danger" id="pinRemove" type="button" hidden>Remove</button>
+        <span class="pinsize">Size
+          <button class="btn" id="pinSmaller" type="button" aria-label="Smaller images">−</button>
+          <button class="btn" id="pinBigger" type="button" aria-label="Bigger images">+</button>
+        </span>
+        <input id="pinFile" type="file" accept="image/*" hidden>
+      </div>
+      <!-- The result of a round (app.js fills it in): the map stays in view, coloured by how it went -->
+      <div class="review" id="review" hidden>
+        <div class="res-main">
+          <div class="res-score"><b id="rScore">0</b><span id="rTotal">/ 0</span></div>
+          <div class="res-tiles">
+            <div><b id="rTime">0:00</b><span data-i18n="stat_time">Time</span></div>
+            <div><b id="rAcc">0%</b><span data-i18n="stat_acc">Accuracy</span></div>
+            <div><b id="rStreak">0</b><span data-i18n="stat_streak">Streak</span></div>
+          </div>
+        </div>
+        <div class="res-actions">
+          <button class="btn primary" id="rAgain" type="button" data-i18n="r_again">Go again</button>
+          <button class="btn" id="rPractice" type="button" data-i18n="r_practice">Practise the misses</button>
+        </div>
+        <div class="res-foot">
+          <span class="key ok"><i></i><b id="rOk">0</b> <span id="rOkLabel">correct</span></span>
+          <span class="key close" id="rCloseKey" hidden><i></i><b id="rClose">0</b> <span data-i18n="r_misspelled">misspelled (½ point)</span></span>
+          <span class="key bad"><i></i><b id="rBad">0</b> <span id="rBadLabel">missed</span></span>
+          <span class="rhint" data-i18n="r_hint">Click any country to see how it went.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="stats" id="stats">
+    <div class="stat"><small data-i18n="stat_acc">Accuracy</small><b id="sAcc">–</b></div>
+    <div class="stat"><small data-i18n="stat_time">Time</small><b id="sTime">0:00</b></div>
+    <div class="stat"><small data-i18n="stat_streak">Streak</small><b id="sStreak">0</b></div>
+  </div>
+
+  <div class="leftcol">
+    <nav class="rail" id="rail" aria-label="Regions" data-i18n-aria="rail_aria"></nav>
+
+    <section class="viewcard" id="viewCard" aria-label="View" data-i18n-aria="view">
+      <div class="vc-head">
+        <h3 data-i18n="view">View</h3>
+        <div class="vc-head-actions">
+          <button class="voice-btn names-btn" id="namesBtn" type="button" aria-pressed="true" title="Names of oceans, seas, lakes and rivers on the map (L)" data-i18n-title="names_title"><i></i><span data-i18n="names">Names</span></button>
+          <button class="voice-btn" id="voiceBtn" type="button" aria-pressed="false" title="Voice commands (V). Say a place, like “Caribbean”, “Japan” or “Europe”, or “globe” / “map”." data-i18n-title="voice_title"><i></i><span data-i18n="voice">Voice</span></button>
+          <button class="btn close-sheet" id="closeView" type="button" data-i18n="done">Done</button>
+        </div>
+      </div>
+      <p class="voice-heard" id="voiceHeard" aria-live="polite" hidden></p>
+      <div class="vc-sec">
+        <div class="seg" id="viewSeg">
+          <button type="button" data-v="globe" title="3D globe (G switches)" data-i18n="globe" data-i18n-title="globe_title">Globe</button>
+          <button type="button" data-v="map" title="Flat map (G switches)" data-i18n="flat" data-i18n-title="flat_title">Flat map</button>
+        </div>
+      </div>
+      <div class="vc-sec">
+        <h4 data-i18n="zoom_to">Zoom to</h4>
+        <div class="zp-grid" id="zoomGrid"></div>
+      </div>
+      <div class="vc-tools">
+        <button class="btn" id="zoomOutBtn" type="button" title="Zoom out (−)" data-i18n="zoom_out" data-i18n-title="zoom_out_title">Zoom −</button>
+        <button class="btn" id="zoomInBtn" type="button" title="Zoom in (+)" data-i18n="zoom_in" data-i18n-title="zoom_in_title">Zoom +</button>
+        <button class="btn" id="resetBtn" type="button" title="Back to the region you’re studying (Esc)" data-i18n="reset" data-i18n-title="reset_title">Reset view</button>
+      </div>
+      <!-- Finding a country by name (Explore) -->
+      <div class="vc-sec" id="searchBox">
+        <h4 data-i18n="find">Find a country</h4>
+        <input id="search" type="search" placeholder="Country or capital, e.g. Peru, Oslo" autocomplete="off" data-i18n-ph="search_ph" dir="auto">
+        <ul class="results-list" id="searchList"></ul>
+      </div>
+      <p class="hint narrow-only" data-i18n="view_hint_narrow">Zoom only moves the map; the quiz carries on. Pinch to zoom, drag to move.</p>
+    </section>
+  </div>
+
+  <aside class="panel" id="panel" aria-label="Settings" data-i18n-aria="settings">
+    <button class="btn close-sheet" id="closeSheet" type="button" data-i18n="done">Done</button>
+    <!-- The same rows in the same order in every mode, so nothing moves: a row that doesn't apply is greyed out.
+         What each row does is behind its "?" (app.js fills it in). -->
+    <section id="langBox">
+      <div class="sec-h"><h3><label for="langSel" data-i18n="lang_title">Language</label></h3></div>
+      <span class="lang-pick">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.7 2.6 15.3 0 18M12 3c-2.6 2.7-2.6 15.3 0 18"/></svg>
+        <select id="langSel"></select>
+      </span>
+      <p class="hint" id="langNote" style="margin-top:7px" hidden></p>
+    </section>
+    <section>
+      <div class="sec-h"><h3 data-i18n="mode">Mode</h3><button class="help" type="button" data-help="mode" aria-label="What this does" data-i18n-aria="help_aria">i</button></div>
+      <div class="seg" id="modeSeg">
+        <button type="button" data-v="study" data-i18n="mode_study">Explore</button>
+        <button type="button" data-v="practice" data-i18n="mode_practice">Learn</button>
+        <button type="button" data-v="test" data-i18n="mode_test">Test</button>
+        <!-- the hidden Images mode (I, or #images): only shown while it's on -->
+        <button type="button" data-v="images" id="imagesModeBtn" hidden>Images</button>
+      </div>
+    </section>
+    <section>
+      <div class="sec-h"><h3 data-i18n="questions">Questions</h3><button class="help" type="button" data-help="format" aria-label="What this does" data-i18n-aria="help_aria">i</button></div>
+      <div class="seg" id="formatSeg">
+        <button type="button" data-v="click" data-i18n="fmt_click">Click the city</button>
+        <button type="button" data-v="type" data-i18n="fmt_type">Type the city</button>
+      </div>
+    </section>
+    <section id="sizeBox">
+      <div class="sec-h"><h3 data-i18n="size">Size</h3><button class="help" type="button" data-help="size" aria-label="What this does" data-i18n-aria="help_aria">i</button></div>
+      <div class="seg" id="sizeSeg">
+        <button type="button" data-v="10">10M+</button>
+        <button type="button" data-v="5">5M+</button>
+        <button type="button" data-v="2">2M+</button>
+        <button type="button" data-v="1">1M+</button>
+      </div>
+    </section>
+    <section id="levelBox">
+      <div class="sec-h"><h3 data-i18n="difficulty">Difficulty</h3><button class="help" type="button" data-help="level" aria-label="What this does" data-i18n-aria="help_aria">i</button></div>
+      <div class="seg" id="levelSeg">
+        <button type="button" data-v="easy" data-i18n="easy">Easy</button>
+        <button type="button" data-v="hard" data-i18n="hard">Hard</button>
+      </div>
+    </section>
+    <section>
+      <div class="row">
+        <button class="btn primary" id="restartBtn" type="button" data-i18n="restart">Restart</button>
+        <button class="btn" id="cleanBtn" type="button" data-i18n="clean">Clean view</button>
+      </div>
+      <div class="best" id="best"></div>
+      <div class="know" id="know"></div>
+    </section>
+    <div class="panel-foot">
+      <button class="linkbtn" id="prefsBtn" type="button" data-i18n="prefs">Preferences</button>
+      <button class="linkbtn wide-only" id="keysBtn" type="button" data-i18n="keys_title">Keys</button>
+    </div>
+    <p class="credit" data-i18n-html="credit">
+      Map: <a data-i18n-link="ne" href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> (public domain).
+      Cities: United Nations, <a data-i18n-link="un" href="https://population.un.org/wup/" target="_blank" rel="noopener">World Urbanization Prospects 2025</a> (CC BY 3.0 IGO), named after Natural Earth’s places. Made by @samplesize_1.
+    </p>
+  </aside>
+
+  <div class="dock">
+    <button class="btn" id="backBtn" type="button" hidden></button>
+    <button class="btn" id="fwdBtn" type="button" hidden></button>
+    <button class="btn" id="skipBtn" type="button">Show me</button>
+    <button class="btn" id="giveUpBtn" type="button" data-i18n="give_up" hidden>Give up</button>
+    <button class="btn" id="viewBtn" type="button" aria-controls="viewCard" data-i18n="view">View</button>
+    <button class="btn" id="settingsBtn" type="button" data-i18n="settings">Settings</button>
+    <button class="btn" id="cleanExit" type="button" data-i18n="clean_exit">Exit clean view</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" dir="auto"></div>
+
+<div class="overlay" id="confirm" hidden role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg">
+  <div class="card">
+    <h2 id="confirmTitle" data-i18n="confirm_title">End this test?</h2>
+    <p id="confirmMsg"></p>
+    <div class="row confirm-actions">
+      <button class="btn danger" id="confirmYes" type="button" data-i18n="end_test">End test</button>
+      <button class="btn primary" id="confirmNo" type="button" data-i18n="keep_going">Keep going</button>
+    </div>
+  </div>
+</div>
+
+<!-- Preferences: set once, kept in this browser. The name card's size and place hold for every atlas, the sound for
+     every tool on the site. -->
+<div class="overlay" id="prefs" hidden role="dialog" aria-modal="true" aria-labelledby="prefsTitle">
+  <div class="card dlg">
+    <div class="dlg-head"><h2 id="prefsTitle" data-i18n="prefs">Preferences</h2><button class="card-x" id="prefsClose" type="button" aria-label="Close" data-i18n-aria="close">×</button></div>
+    <section>
+      <h3 data-i18n="card_title">Name card</h3>
+      <label class="card-row"><span data-i18n="card_size">Size</span><input id="cardSize" type="range" min="60" max="200" step="5" value="100"><output id="cardSizeOut">100%</output></label>
+      <div class="card-row wide-only" id="placeRow"><span data-i18n="card_place">Place</span><div class="seg" id="placeSeg"><button type="button" data-v="top" data-i18n="card_top">Top</button><button type="button" data-v="bottom" data-i18n="card_bottom">Bottom</button></div></div>
+      <div class="card-row" id="styleRow"><span data-i18n="card_style">Style</span><div class="seg" id="styleSeg"><button type="button" data-v="card" data-i18n="card_card">Card</button><button type="button" data-v="flat" data-i18n="card_flat">Gradient</button></div></div>
+    </section>
+    <section id="soundBox">
+      <div class="card-row"><span data-i18n="sound_title">Sound</span><div class="seg" id="soundSeg"><button type="button" data-v="on" data-i18n="on">On</button><button type="button" data-v="off" data-i18n="off">Off</button></div></div>
+    </section>
+  </div>
+</div>
+
+<!-- The keys (app.js fills the list in) -->
+<div class="overlay" id="keys" hidden role="dialog" aria-modal="true" aria-labelledby="keysTitle">
+  <div class="card dlg">
+    <div class="dlg-head"><h2 id="keysTitle" data-i18n="keys_title">Keys</h2><button class="card-x" id="keysClose" type="button" aria-label="Close" data-i18n-aria="close">×</button></div>
+    <ul class="keys-list" id="keysList"></ul>
+  </div>
+</div>
+
+<!-- First visit: the three modes, one line each (app.js fills the lines in and shows it once) -->
+<div class="overlay" id="start" hidden role="dialog" aria-modal="true" aria-labelledby="startTitle">
+  <div class="card dlg start">
+    <div class="dlg-head"><div class="eyebrow" id="startName"></div><button class="card-x" id="startClose" type="button" aria-label="Close" data-i18n-aria="close">×</button></div>
+    <h2 id="startTitle" data-i18n="start_q">What would you like to do?</h2>
+    <div class="start-modes" id="startModes">
+      <button type="button" data-mode="study"><b data-i18n="mode_study">Explore</b><span></span></button>
+      <button type="button" data-mode="practice"><b data-i18n="mode_practice">Learn</b><span></span></button>
+      <button type="button" data-mode="test"><b data-i18n="mode_test">Test</b><span></span></button>
+    </div>
+    <p class="hint" data-i18n="start_foot">You can switch at any time.</p>
+  </div>
+</div>
+
+
+<div class="overlay" id="loading">
+  <div class="card">
+    <h2>World Cities</h2>
+    <p id="loadMsg" data-i18n-boot="loading">Loading the world map…</p>
+    <progress id="loadBar" max="1" value="0"></progress>
+  </div>
+</div>
+
+<script>
+/* The language (/js/language.js): a ?lang= link, then the one picked in this tool before, then the one picked last on
+   the site, then the browser's, then English. Picked before the map's code runs, so the loading card is in it too.
+   The codes: English and the 25 languages Natural Earth names places in (tools-src/capital-atlas/lang.mjs). */
+SiteLanguage.start({
+  tool: 'city-atlas',
+  langs: ['en', 'ar', 'bn', 'de', 'el', 'es', 'fa', 'fr', 'he', 'hi', 'hu', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'ur', 'vi', 'zh', 'zht'],
+  // start-up text, shown before the map's code runs
+  boot: {
+    en: {"loading": "Loading the world map…", "load_fail": "The world map didn’t load. Check your connection and reload the page."},
+    ar: {"loading": "جارٍ تحميل خريطة العالم…", "load_fail": "لم تُحمَّل خريطة العالم. تحقّق من اتصالك ثم أعد تحميل الصفحة."},
+    bn: {"loading": "বিশ্বের মানচিত্র লোড হচ্ছে…", "load_fail": "বিশ্বের মানচিত্র লোড হয়নি। সংযোগ দেখে পাতাটি রিলোড করুন।"},
+    de: {"loading": "Die Weltkarte wird geladen …", "load_fail": "Die Weltkarte wurde nicht geladen. Prüfe deine Verbindung und lade die Seite neu."},
+    el: {"loading": "Φόρτωση του παγκόσμιου χάρτη…", "load_fail": "Ο παγκόσμιος χάρτης δεν φορτώθηκε. Ελέγξτε τη σύνδεσή σας και φορτώστε ξανά τη σελίδα."},
+    es: {"loading": "Cargando el mapa del mundo…", "load_fail": "El mapa del mundo no se cargó. Revisa tu conexión y recarga la página."},
+    fa: {"loading": "در حال بارگذاری نقشهٔ جهان…", "load_fail": "نقشهٔ جهان بارگذاری نشد. اتصال خود را بررسی کنید و صفحه را دوباره بارگذاری کنید."},
+    fr: {"loading": "Chargement de la carte du monde…", "load_fail": "La carte du monde ne s’est pas chargée. Vérifiez votre connexion et rechargez la page."},
+    he: {"loading": "טוען את מפת העולם…", "load_fail": "מפת העולם לא נטענה. בדקו את החיבור וטענו מחדש את הדף."},
+    hi: {"loading": "दुनिया का नक्शा लोड हो रहा है…", "load_fail": "दुनिया का नक्शा लोड नहीं हुआ। अपना कनेक्शन जाँचें और पेज फिर से लोड करें।"},
+    hu: {"loading": "A világtérkép betöltése…", "load_fail": "A világtérkép nem töltődött be. Ellenőrizd a kapcsolatot, és töltsd újra az oldalt."},
+    id: {"loading": "Memuat peta dunia…", "load_fail": "Peta dunia gagal dimuat. Periksa koneksimu lalu muat ulang halaman."},
+    it: {"loading": "Caricamento della mappa del mondo…", "load_fail": "La mappa del mondo non si è caricata. Controlla la connessione e ricarica la pagina."},
+    ja: {"loading": "世界地図を読み込んでいます…", "load_fail": "世界地図を読み込めませんでした。接続を確認して、ページを再読み込みしてください。"},
+    ko: {"loading": "세계 지도를 불러오는 중…", "load_fail": "세계 지도를 불러오지 못했어요. 연결을 확인하고 페이지를 새로고침하세요."},
+    nl: {"loading": "De wereldkaart wordt geladen…", "load_fail": "De wereldkaart is niet geladen. Controleer je verbinding en laad de pagina opnieuw."},
+    pl: {"loading": "Wczytywanie mapy świata…", "load_fail": "Mapa świata się nie wczytała. Sprawdź połączenie i odśwież stronę."},
+    pt: {"loading": "Carregando o mapa-múndi…", "load_fail": "O mapa-múndi não carregou. Verifique sua conexão e recarregue a página."},
+    ru: {"loading": "Загружается карта мира…", "load_fail": "Карта мира не загрузилась. Проверьте подключение и обновите страницу."},
+    sv: {"loading": "Laddar världskartan…", "load_fail": "Världskartan laddades inte. Kontrollera din anslutning och ladda om sidan."},
+    tr: {"loading": "Dünya haritası yükleniyor…", "load_fail": "Dünya haritası yüklenemedi. Bağlantınızı kontrol edip sayfayı yenileyin."},
+    uk: {"loading": "Завантажується карта світу…", "load_fail": "Карта світу не завантажилася. Перевірте з’єднання й оновіть сторінку."},
+    ur: {"loading": "دنیا کا نقشہ لوڈ ہو رہا ہے…", "load_fail": "دنیا کا نقشہ لوڈ نہیں ہوا۔ اپنا کنکشن چیک کریں اور صفحہ دوبارہ لوڈ کریں۔"},
+    vi: {"loading": "Đang tải bản đồ thế giới…", "load_fail": "Không tải được bản đồ thế giới. Hãy kiểm tra kết nối và tải lại trang."},
+    zh: {"loading": "正在加载世界地图…", "load_fail": "世界地图未能加载。请检查网络连接并刷新页面。"},
+    zht: {"loading": "正在載入世界地圖…", "load_fail": "世界地圖無法載入。請檢查網路連線並重新整理頁面。"}
+  },
+});
+</script>
+
+<!-- Saved progress (scores, settings) for the tools on this site: stays in this browser -->
+<script src="../js/progress.js"></script>
+<!-- The site's sounds, made in the browser: on or off for every tool (the Sound switch, or M) -->
+<script src="../js/sound.js"></script>
+<script type="module" src="../capital-atlas/app.js"></script>
+</html>

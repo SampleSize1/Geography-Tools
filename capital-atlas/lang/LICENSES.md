@@ -6,6 +6,9 @@ Built by `tools-src/capital-atlas/lang.mjs` (README beside it); don't edit them 
   under the Unicode License v3 (below).
 - **Capitals, seas, lakes, rivers and the map's other places**: [Natural Earth](https://www.naturalearthdata.com/)
   (public domain), whose names in other languages come from Wikidata (CC0).
+- **Cities** (World Cities): Natural Earth's populated places (public domain, names from Wikidata), with
+  [Wikidata](https://www.wikidata.org/)'s own labels (CC0) where Natural Earth has none or has another place's
+  (`tools-src/city-atlas/names.json`, which says where each came from); a capital's are the capitals' above.
 - **The interface**: translated for this site (`tools-src/capital-atlas/i18n/`).
 
 ## Unicode License v3 (CLDR)

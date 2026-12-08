@@ -7,6 +7,8 @@
 // asks about waters instead of countries: oceans, seas, gulfs and straits drawn as areas under the land, lakes on it,
 // rivers as lines; everything it does differently is where `W` is (its data is ../water-atlas/data/, built by
 // tools-src/water-atlas/build.mjs; what it knows about its waters, waters.js). It was first built by Vad Myro.
+// World Cities (city-atlas/) asks about the world's biggest cities: rings on the map, where `C` is (its data is
+// ../city-atlas/data/, built by tools-src/city-atlas/build/; what it knows about its cities, cities.js).
 // There's also Images mode (press I, listed last in the Keys window, or open the page with #images): Study with
 // your own pictures pasted onto countries as memory hooks. See "image mode" below. (States & Provinces has the same
 // for its regions.)
@@ -17,8 +19,9 @@ import {
 } from './geo.js';
 import { norm, subjectFor, makeChecker, flagUrl } from './subjects.js';
 import { GLOBE, seaFill, drawGlow, drawShade } from './globe.js';
-import { EN, t, useLanguage, lang, locale, nameOf, capitalOf, placeName, waterName, waterTitle, useWaterList } from './text.js';
+import { EN, t, useLanguage, lang, locale, nameOf, capitalOf, placeName, waterName, waterTitle, useWaterList, cityTitle, useCityList, numbers } from './text.js';
 import { GROUPS, subsOf, inSelection, isSelection, nameForms } from './waters.js';
+import { SIZES, FIRST, regionOf, sizeOf, selection, isSelection as isCitySelection, bigEnough, nameForms as cityNames } from './cities.js';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -30,9 +33,12 @@ const GRAT = geoGraticule10();
 const S = subjectFor(document.documentElement.dataset.subject);
 // World Waters: the questions are about waters, not countries
 const W = S.key === 'waters';
+// World Cities: the questions are about cities, each a ring on the map
+const C = S.key === 'cities';
 // the map files are World Capitals' own, wherever the page is; World Waters' waters are in its own folder
 const DATA = new URL('data/', import.meta.url).href;
 const WATER_DATA = new URL('../water-atlas/data/', import.meta.url).href;
+const CITY_DATA = new URL('../city-atlas/data/', import.meta.url).href;
 
 /* ---------------- storage (per-browser, optional) ---------------- */
 const store = window.SiteProgress ? window.SiteProgress.tool(S.tool) : { get: (k, d) => d, set() {} };
@@ -44,7 +50,7 @@ const store = window.SiteProgress ? window.SiteProgress.tool(S.tool) : { get: (k
 const sound = window.SiteSound ? window.SiteSound.kit('glass-quick') : { play() {} };
 const soundOn = () => !!window.SiteSound && window.SiteSound.on;
 function panFor(c) {
-	const pt = proj && projectPoint(proj, W ? c.lp : [c.lon, c.lat]), f = free();
+	const pt = proj && projectPoint(proj, pointOf(c)), f = free();
 	return pt ? Math.max(-1, Math.min(1, (pt[0] - f.cx) / (f.fw / 2))) * 0.6 : 0;
 }
 
@@ -140,7 +146,9 @@ const state = {
 	mode: oneOf(store.get('mode', 'study'), ['study', 'practice', 'test'], 'study'),
 	format: oneOf(store.get('format', 'click'), ['click', 'type'], 'click'),
 	// (World Waters: 'all', a kind of water, 'seas', or a kind and its ocean or continent, 'seas.pacific')
-	region: W ? (isSelection(store.get('region', 'all')) ? store.get('region', 'all') : 'all') : oneOf(store.get('region', 'world'), Object.keys(REGION), 'world'),
+	region: W ? (isSelection(store.get('region', 'all')) ? store.get('region', 'all') : 'all')
+		: C ? (isCitySelection(store.get('region', FIRST), Object.keys(REGION)) ? store.get('region', FIRST) : FIRST) // (World Cities: a region and a size, 'europe.1')
+		: oneOf(store.get('region', 'world'), Object.keys(REGION), 'world'),
 	view: oneOf(store.get('view', 'globe'), ['globe', 'map'], 'globe'),
 	level: oneOf(store.get('level', 'easy'), ['easy', 'hard'], 'easy'),
 	clean: false,
@@ -157,7 +165,7 @@ if (location.hash === '#images') {
 	store.set('mode', 'study');
 	store.set('imageMode', true);
 } else state.pins = state.mode === 'study' && store.get('imageMode', false) === true;
-if (W) state.pins = false; // Images mode is about countries
+if (W || C) state.pins = false; // Images mode is about countries
 {
 	const n = Number(store.get('imageSize', 2));
 	state.pinSize = Number.isFinite(n) ? Math.min(4, Math.max(0, Math.round(n))) : 2;
@@ -201,16 +209,27 @@ function edgesOf(w) {
 }
 /** @type {Record<string, any>} */
 const SEL_BOX = {}; // what the map frames for each of World Waters' selections
-// what the questions are about: the countries, or World Waters' waters
-const items = () => (W ? WATERS : COUNTRIES);
-const itemById = (id) => (W ? WATER_BY_ID.get(id) : BY_ID.get(id));
-// an item's name in the language in use: a country's, or a water's
-const itemName = (c) => (W ? waterTitle(c) : nameOf(c));
+// World Cities: its cities ({ id, n, c, lon, lat, p, cap, a, o: cities.js }, each with its `country` from the list)
+/** @type {any[]} */
+let CITIES = [];
+const CITY_BY_ID = new Map();
+// what the questions are about: the countries, World Waters' waters or World Cities' cities
+const items = () => (W ? WATERS : C ? CITIES : COUNTRIES);
+const itemById = (id) => (W ? WATER_BY_ID.get(id) : C ? CITY_BY_ID.get(id) : BY_ID.get(id));
+// an item's name in the language in use: a country's, a water's or a city's
+const itemName = (c) => (W ? waterTitle(c) : C ? cityTitle(c) : nameOf(c));
+// the point a question's sound is heard from and its callout hangs on: a capital (World Capitals' countries), a
+// water's label point, a city's centre
+function pointOf(c) {
+	return W ? c.lp : [c.lon, c.lat];
+}
 const LOD = { xlow: null, low: null, mid: null, high: null }; // GeoJSON features at four levels of detail (same order)
 let META = []; // per feature: { i, id, country, name, of, c, r, area, box }
 
 const inRegion = (c, key) => key === 'world' || c.region === key || (SUB_IDS.has(key) && SUB_IDS.get(key).has(c.id));
-const inScope = (c) => (W ? inSelection(c, state.region) : inRegion(c, state.region));
+// (World Cities: a city is in the selection when its country is in the region and it is as big as the size)
+const cityInScope = (c) => !!c.country && inRegion(c.country, regionOf(state.region)) && bigEnough(c, state.region);
+const inScope = (c) => (W ? inSelection(c, state.region) : C ? cityInScope(c) : inRegion(c, state.region));
 const scopeCountries = () => items().filter(inScope);
 // a region's or zoom area's name, in the language in use (the English label where it has no translation)
 const regionName = (k) => (EN_REGION.has(k) ? t('region.' + k) : (AREAS[k] || REGION[k]).label);
@@ -221,7 +240,9 @@ function selectionName(key) {
 	const [g, s] = key.split('.');
 	return s ? `${t('waters.group.' + g)} · ${partName(g, s)}` : t('waters.group.' + g);
 }
-const regionLabel = (k = state.region) => (W ? selectionName(k) : regionName(k));
+// World Cities' selections: "Europe · 1M+" (the size in the language in use: "10M", "10 Mio.", "1000万")
+const sizeName = (s) => t('cities.size_n', { size: numbers({ notation: 'compact' }).format(s * 1e6) });
+const regionLabel = (k = state.region) => (W ? selectionName(k) : C ? `${regionName(regionOf(k))} · ${sizeName(sizeOf(k))}` : regionName(k));
 
 /* ---------------- typed answers ---------------- */
 // checkAnswer(c, typed, { strict, keepSecret }), made when the countries have loaded (subjects.js)
@@ -444,7 +465,7 @@ function frameArea(key, ms) {
 	renderZoom();
 	flyTo(camForBox(AREAS[key].box), ms);
 }
-const frameRegion = (ms) => (W ? frameSelection(ms) : frameArea(state.region, ms));
+const frameRegion = (ms) => (W ? frameSelection(ms) : frameArea(C ? regionOf(state.region) : state.region, ms));
 // World Waters: a continent's lakes or rivers frame the continent, an ocean's seas the seas themselves, a kind of water
 // the whole world
 function frameSelection(ms) {
@@ -461,6 +482,12 @@ function camForWater(w, view = state.view) {
 	const cx = (x0 + E) / 2, cy = (s + n) / 2;
 	const hw = Math.max((E - x0) / 2, S.around[0]), hh = Math.max((n - s) / 2, S.around[1]);
 	return camForBox([cx - hw * 1.15, Math.max(-80, cy - hh * 1.15), cx + hw * 1.15, Math.min(85, cy + hh * 1.15)], view, 48);
+}
+
+// World Cities: a city with its surroundings (the coasts, rivers and borders around are how you tell where it is)
+function camForCity(c, view = state.view) {
+	const [hw, hh] = S.around;
+	return camForBox([c.lon - hw, Math.max(-80, c.lat - hh), c.lon + hw, Math.min(85, c.lat + hh)], view, 48);
 }
 
 /* ---------------- map data ---------------- */
@@ -541,6 +568,15 @@ function useWatersHigh(topo) {
 	feature(topo, topo.objects.otherRivers).features.forEach((f, i) => (OTHER.rivers[i].fh = f));
 	watersHigh = true;
 	invalidate();
+}
+// ../city-atlas/data/cities.json: World Cities' cities, each given its country
+function useCities(data) {
+	CITIES = data.cities;
+	for (const c of CITIES) {
+		c.country = BY_ID.get(c.c);
+		CITY_BY_ID.set(c.id, c);
+	}
+	useCityList(CITIES);
 }
 // The box around some waters, the short way round the globe (the Pacific's seas cross the date line)
 function boxAround(list) {
@@ -658,6 +694,10 @@ const COL = {
 	closeSea: '#6c5f2a',
 	lakeOut: '#162f42',
 	riverOut: 'rgba(74, 146, 190, 0.35)',
+	// World Cities: a city's ring, dark inside so it stands out on the pale land as on the sea (as World Capitals' dark
+	// capital dots do), and its name (the Names button) in the land's own cream
+	cityRing: 'rgba(16, 27, 36, 0.42)',
+	cityLabel: '#efe4cd',
 };
 function sizeCanvases() {
 	dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -686,6 +726,7 @@ function frame(now) {
 	}
 	const busy = proj ? drawFx(now) : false;
 	if (based && W) drawWaterNames(proj); // after the overlay: World Waters' names keep clear of its rings and bubbles
+	else if (based && C) drawCityNames(proj); // (World Cities' the same)
 	if (fly || busy || (spin.on && !spinStill())) raf = requestAnimationFrame(frame);
 }
 function viewCap(p) {
@@ -710,6 +751,7 @@ const typeEasy = () => state.format === 'type' && state.level === 'easy' && stat
 function landColor(m) {
 	if (!m.country) return COL.territory;
 	if (spin.on) return COL.inScope; // the spinning globe shows every country, with no region or results
+	if (C) return inRegion(m.country, regionOf(state.region)) ? COL.inScope : COL.outScope; // (World Cities: the region; the cities carry the results)
 	if (!inScope(m.country)) return COL.outScope;
 	const st = statusOf(m.id);
 	return st === 'ok' ? COL.okTint : st === 'bad' ? COL.badTint : st === 'close' ? COL.closeTint : COL.inScope;
@@ -964,6 +1006,12 @@ function drawWatersFx(ctx, p, path, now) {
 		ctx.strokeStyle = statusRingColor(id);
 		ctx.stroke();
 	}
+	drawBubbles(ctx);
+	placeCallout(p);
+	return busy;
+}
+// The bubbles (World Waters' small waters, World Cities' cities), each with how many it holds
+function drawBubbles(ctx) {
 	if (bubbles.length && !labelFont) labelFont = getComputedStyle(document.body).fontFamily;
 	ctx.textAlign = 'center';
 	ctx.textBaseline = 'middle';
@@ -996,8 +1044,6 @@ function drawWatersFx(ctx, p, path, now) {
 		ctx.fillStyle = COL.ring;
 		ctx.fillText(String(b.ids.length), b.x, b.y + 0.5);
 	}
-	placeCallout(p);
-	return busy;
 }
 // Group the rings that are close together (the one asked about or looked at, and any flashing, keep their own ring)
 function makeBubbles(tid) {
@@ -1008,7 +1054,7 @@ function makeBubbles(tid) {
 	for (const [id, s] of screen) {
 		s.in = null;
 		if (!s.tiny || own.has(id)) continue;
-		const g = groups.find((g) => Math.hypot(g.x0 - s.x, g.y0 - s.y) < BUBBLE);
+		const g = groups.find((g) => Math.hypot(g.x0 - s.x, g.y0 - s.y) < (C ? CITY_BUBBLE : BUBBLE));
 		if (g) g.ids.push(id);
 		else groups.push({ x0: s.x, y0: s.y, x: s.x, y: s.y, ids: [id] });
 	}
@@ -1037,10 +1083,10 @@ function makeBubbles(tid) {
 		bubbles.push(b);
 	}
 }
-// Zoom in to a bubble's waters: to fit them, at least twice as close, at most eight times
+// Zoom in to a bubble's waters (or cities): to fit them, at least twice as close, at most eight times
 function openBubble(b) {
-	const ws = b.ids.map((id) => WATER_BY_ID.get(id));
-	const lon0 = ws[0].lp[0], lons = ws.map((w) => lon0 + ((((w.lp[0] - lon0 + 180) % 360) + 360) % 360) - 180), lats = ws.map((w) => w.lp[1]);
+	const ws = b.ids.map((id) => pointOf(itemById(id)));
+	const lon0 = ws[0][0], lons = ws.map((w) => lon0 + ((((w[0] - lon0 + 180) % 360) + 360) % 360) - 180), lats = ws.map((w) => w[1]);
 	const pad = 0.6;
 	const box = [Math.min(...lons) - pad, Math.max(-80, Math.min(...lats) - pad), Math.max(...lons) + pad, Math.min(85, Math.max(...lats) + pad)];
 	const to = camForBox(box, state.view, 60);
@@ -1105,6 +1151,111 @@ function drawWaterNames(p) {
 		if (n < 40 && place(waterTitle(w), spots(w), w.rank <= 1 ? 12 : 11)) n++;
 	for (const w of LAYERS.rivers.filter(near).sort((a, b) => inScopeFirst(a, b) || a.rank - b.rank))
 		if (n < 70 && place(waterTitle(w), spots(w), 11)) n++;
+}
+
+/* ---------- World Cities' overlay: rings, the city asked about, flashes, names ---------- */
+// Every city in the selection is a ring at the UN's centre for it, with a dot in the middle. Rings closer than
+// CITY_BUBBLE pixels are one bubble with how many it holds, as World Waters' small waters are; a click on it zooms in.
+const CITY_BUBBLE = 26;
+// a city's ring filled (lit up, flashing, hovered)
+function fillCity(ctx, id, fill, alpha) {
+	const s = screen.get(id);
+	if (!s) return;
+	ctx.globalAlpha = alpha;
+	ctx.beginPath();
+	ctx.arc(s.x, s.y, RING, 0, TAU);
+	ctx.fillStyle = fill;
+	ctx.fill();
+	ctx.globalAlpha = 1;
+}
+// its ring and dot, in the colour of how it went (Easy, and a finished round)
+function ringCity(ctx, s, color, fill) {
+	ctx.beginPath();
+	ctx.arc(s.x, s.y, RING, 0, TAU);
+	if (fill) {
+		ctx.fillStyle = fill;
+		ctx.fill();
+	}
+	ctx.lineWidth = 1.3;
+	ctx.strokeStyle = color;
+	ctx.stroke();
+	ctx.beginPath();
+	ctx.arc(s.x, s.y, 2.4, 0, TAU);
+	ctx.fillStyle = color;
+	ctx.fill();
+}
+function drawCitiesFx(ctx, p, now) {
+	let busy = false;
+	// where each city in the selection is on screen (the flat map projects the whole world, off the edges too: only
+	// the ones in the window count)
+	screen.clear();
+	for (const c of CITIES) {
+		if (!inScope(c)) continue;
+		const pt = projectPoint(p, [c.lon, c.lat]);
+		if (pt && pt[0] > -RING && pt[0] < layout.w + RING && pt[1] > -RING && pt[1] < layout.h + RING) screen.set(c.id, { x: pt[0], y: pt[1], tiny: true, in: null });
+	}
+	const tid = targetId();
+	makeBubbles(tid);
+	if (hoverId && canHover && !moving) fillCity(ctx, hoverId, COL.hover, 1);
+	// answer flashes fade out
+	flashes = flashes.filter((fl) => now - fl.t0 < 900);
+	for (const fl of flashes) {
+		busy = true;
+		fillCity(ctx, fl.id, fl.kind === 'reveal' ? COL.target : COL[fl.kind], 0.85 * (1 - (now - fl.t0) / 900));
+	}
+	for (const [id, s] of screen) if (!s.in && id !== tid) ringCity(ctx, s, statusRingColor(id), id === hoverId ? null : COL.cityRing);
+	drawBubbles(ctx);
+	// the city being studied or asked about, on top
+	const ts = tid && screen.get(tid);
+	if (ts) {
+		const pulse = session && state.mode !== 'study' && (session.phase === 'reveal' || state.format === 'type');
+		const a = pulse ? 0.55 + 0.3 * Math.sin(now / 260) : 0.78;
+		if (pulse) busy = true;
+		ctx.shadowColor = 'rgba(111, 208, 232, 0.8)';
+		ctx.shadowBlur = 14;
+		fillCity(ctx, tid, COL.target, a);
+		ctx.shadowBlur = 0;
+		ringCity(ctx, ts, '#bff0fb', null);
+	}
+	placeCallout(p);
+	return busy;
+}
+// The cities' names (the Names button): beside their rings, the biggest first, where they fit without covering a ring,
+// a bubble or another name; left off while the map moves. Only in Explore and on a finished round's map, as World
+// Waters' (in a quiz they'd be the answers).
+function drawCityNames(p) {
+	const ctx = lctx;
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	ctx.clearRect(0, 0, layout.w, layout.h);
+	if (moving || !namesShown()) return;
+	if (!labelFont) labelFont = getComputedStyle(document.body).fontFamily;
+	const f = free(), taken = [];
+	for (const [, s] of screen) if (!s.in) taken.push([s.x - RING - 1, s.y - RING - 1, s.x + RING + 1, s.y + RING + 1]);
+	for (const b of bubbles) taken.push([b.x - b.r - 2, b.y - b.r - 2, b.x + b.r + 2, b.y + b.r + 2]);
+	ctx.font = `600 11px ${labelFont}`;
+	ctx.textAlign = 'left';
+	ctx.textBaseline = 'middle';
+	ctx.lineJoin = 'round';
+	let n = 0;
+	const shown = CITIES.filter((c) => screen.has(c.id) && !screen.get(c.id).in && !(callout && callout.id === c.id)).sort((a, b) => b.p - a.p);
+	for (const c of shown) {
+		if (n >= 80) break;
+		const s = screen.get(c.id), text = cityTitle(c), w = ctx.measureText(text).width;
+		// to the right of its ring, or else to the left
+		for (const x0 of [s.x + RING + 4, s.x - RING - 4 - w]) {
+			const b = [x0 - 2, s.y - 7, x0 + w + 2, s.y + 7];
+			if (b[0] < f.x0 + 4 || b[2] > f.x1 - 4 || b[1] < f.y0 + 4 || b[3] > f.y1 - 4) continue;
+			if (taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])) continue;
+			taken.push(b);
+			ctx.lineWidth = 3;
+			ctx.strokeStyle = COL.labelHalo;
+			ctx.strokeText(text, x0, s.y);
+			ctx.fillStyle = COL.cityLabel;
+			ctx.fillText(text, x0, s.y);
+			n++;
+			break;
+		}
+	}
 }
 
 /* ---------- shapes at the globe's rim ---------- */
@@ -1255,7 +1406,7 @@ function drawWaterLabels(p) {
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	ctx.clearRect(0, 0, layout.w, layout.h);
 	const w = waterSet(p), z = webZoom(p);
-	if (!w || moving || spin.on || !state.names) return; // none on the spinning globe, turning or paused
+	if (!w || moving || spin.on || !state.names || C) return; // none on the spinning globe, turning or paused (or World Cities, where Names names the cities)
 	if (!labelFont) labelFont = getComputedStyle(document.body).fontFamily;
 	const f = free();
 	const taken = [];
@@ -1399,6 +1550,7 @@ function drawFx(now) {
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	ctx.clearRect(0, 0, layout.w, layout.h);
 	if (W) return drawWatersFx(ctx, p, path, now);
+	if (C) return drawCitiesFx(ctx, p, now);
 	let busy = false;
 	// where each in-scope capital is on screen, and which countries are too small to click
 	screen.clear();
@@ -1523,7 +1675,7 @@ function placeCallout(p) {
 	const el = $('callout'), line = $('leaderLine');
 	if (!callout) return;
 	const c = itemById(callout.id);
-	const pt = c && projectPoint(p, W ? c.lp : [c.lon, c.lat]);
+	const pt = c && projectPoint(p, pointOf(c));
 	if (!pt) {
 		el.hidden = true;
 		$('leader').style.display = 'none';
@@ -1536,7 +1688,7 @@ function placeCallout(p) {
 	if (x + bw > f.x1 - 6) x = pt[0] - 22 - bw;
 	if (y < f.y0 + 4) y = pt[1] + 18;
 	// Images mode: keep the label off the country's own picture (the first corner that fits and is clear)
-	const pinPt = !W && state.pins && c.fi != null && projectPoint(p, iconLL(c));
+	const pinPt = !W && !C && state.pins && c.fi != null && projectPoint(p, iconLL(c));
 	if (pinPt) {
 		const h = PIN_SIZES[state.pinSize] / 2 + 6;
 		const clear = ([cx, cy]) => cx > pinPt[0] + h || cx + bw < pinPt[0] - h || cy > pinPt[1] + h || cy + bh < pinPt[1] - h;
@@ -1559,6 +1711,7 @@ function placeCallout(p) {
 // tol: how near a river counts in World Waters, in pixels (more for a finger than a mouse)
 function pickAt(x, y, tol = 9) {
 	if (W) return pickWater(x, y, tol);
+	if (C) return pickCity(x, y, tol);
 	let best = null, bd = Infinity;
 	// 0. Images mode: a picture belongs to its country, even where it hangs over a neighbour (the top one wins)
 	for (let k = pinRects.length - 1; k >= 0; k--) {
@@ -1695,11 +1848,41 @@ function pickWater(x, y, tol) {
 	const sea = containing(LAYERS.marine);
 	return sea ? { id: sea.id } : null;
 }
-// World Waters: a click on land names it
+// World Cities: { bubble } for a bubble of cities, { id } for a city's ring (a finger gets a little more room than a
+// mouse), { land } for the land away from every ring
+function pickCity(x, y, tol) {
+	let best = null, bubble = null, bd = Infinity;
+	const reach = RING + Math.max(4, tol - 5);
+	for (const b of bubbles) {
+		const d = Math.hypot(b.x - x, b.y - y);
+		if (d <= b.r + 4 && d < bd) {
+			bd = d;
+			bubble = b;
+		}
+	}
+	for (const [id, s] of screen) {
+		if (s.in) continue;
+		const d = Math.hypot(s.x - x, s.y - y);
+		if (d <= reach && d < bd) {
+			bd = d;
+			best = id;
+			bubble = null;
+		}
+	}
+	if (bubble) return { bubble };
+	if (best) return { id: best };
+	const ll = proj.invert([x, y]);
+	if (!ll || !isFinite(ll[0]) || !isFinite(ll[1]) || (state.view === 'globe' && geoDistance(ll, [cam.lon, cam.lat]) >= Math.PI / 2)) return null;
+	const feats = LOD.mid || LOD.low || LOD.xlow;
+	for (const m of META) if (inBox(m.box, ll) && geoContains(feats[m.i], ll)) return { land: m };
+	return null;
+}
+// World Waters: a click on land names it (World Cities: a click away from every city's ring)
 function toastLand(m) {
 	const c = m.country;
 	const name = c ? nameOf(c) : m.name ? placeName(m.name) : null;
-	toast(name ? t('waters.land_is', { name }) : t('waters.land'));
+	const k = C ? 'cities' : 'waters';
+	toast(name ? t(k + '.land_is', { name }) : t(k + '.land'));
 }
 
 /* ---------------- pointer and wheel ---------------- */
@@ -1804,7 +1987,7 @@ function hoverAt(x, y) {
 	});
 }
 function setHover(hit) {
-	if (W) {
+	if (W || C) {
 		const id = hit && hit.id ? hit.id : null, bubble = hit && hit.bubble ? hit.bubble.key : null;
 		if (id === hoverId && bubble === hoverBubble) return;
 		hoverId = id;
@@ -1879,6 +2062,7 @@ function toastPlace(i) {
 // Bring a country into view if it isn't comfortably visible (always, for typed questions)
 function showCountry(c, forTyping) {
 	if (W) return showWater(c, forTyping);
+	if (C) return showCity(c, forTyping);
 	const m = META[c.fi], f = free();
 	const pt = projectPoint(proj, [c.lon, c.lat]);
 	const area = m.area * proj.scale() ** 2;
@@ -1900,6 +2084,17 @@ function showWater(w, forTyping) {
 	state.zoomArea = null;
 	renderZoom();
 	flyTo(camForWater(w));
+}
+
+// World Cities: the same for a city; a typed question is asked close enough to tell it from its neighbours (a country or
+// so across the view), not so close that where it is in the world is lost
+function showCity(c, forTyping) {
+	const f = free(), pt = projectPoint(proj, [c.lon, c.lat]), ppd = proj.scale() * DEG;
+	const inside = pt && pt[0] > f.x0 + 40 && pt[0] < f.x1 - 40 && pt[1] > f.y0 + 40 && pt[1] < f.y1 - 40;
+	if (inside && (!forTyping || (ppd >= 12 && ppd <= 160))) return;
+	state.zoomArea = null;
+	renderZoom();
+	flyTo(camForCity(c));
 }
 
 /* ---------------- image mode ---------------- */
@@ -2101,7 +2296,7 @@ async function pasteFromButton() {
 	toast('There’s no image on the clipboard. Right-click a picture and choose Copy image first.', 'bad');
 }
 function setPins(on) {
-	if (W) return; // Images mode is about countries
+	if (W || C) return; // Images mode is about countries
 	if (on === state.pins) return;
 	const go = () => {
 		state.pins = on;
@@ -2869,23 +3064,26 @@ function renderRail() {
 	title.textContent = t('rail_title');
 	/** @type {HTMLElement[]} */
 	const kids = [title];
+	// (World Cities: each region at the size chosen in the Size row, 'europe.1', and how many cities it has at that size)
 	const button = (r, sub) => {
 		const b = document.createElement('button');
+		const key = C ? selection(r.key, sizeOf(state.region)) : r.key;
 		b.type = 'button';
-		b.dataset.region = r.key;
+		b.dataset.region = key;
 		if (sub) b.className = 'sub';
-		b.setAttribute('aria-pressed', String(state.region === r.key));
+		b.setAttribute('aria-pressed', String(state.region === key));
 		const l = document.createElement('span');
 		l.textContent = regionName(r.key);
 		const n = document.createElement('em');
-		n.textContent = String(COUNTRIES.filter((c) => inRegion(c, r.key)).length);
+		n.textContent = String(C ? CITIES.filter((c) => inRegion(c.country, r.key) && bigEnough(c, key)).length : COUNTRIES.filter((c) => inRegion(c, r.key)).length);
 		b.append(l, n);
 		return b;
 	};
 	if (W) kids.push(...waterRail());
 	else {
 		// the chosen continent (or the continent of the chosen subregion) lists its subregions under it
-		const open = REGION[state.region].parent || state.region;
+		const here = C ? regionOf(state.region) : state.region;
+		const open = REGION[here].parent || here;
 		for (const r of REGIONS) {
 			kids.push(button(r, false));
 			if (r.key === open) for (const s of SUBREGIONS) if (s.parent === r.key) kids.push(button(s, true));
@@ -2966,6 +3164,7 @@ function renderSegs() {
 	for (const [id, v] of [['modeSeg', state.pins ? 'images' : state.mode], ['formatSeg', state.format], ['viewSeg', state.view], ['soundSeg', soundOn() ? 'on' : 'off'], ['levelSeg', state.level]]) {
 		for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === v));
 	}
+	if (C) renderSizes();
 	// the same rows in every mode: in Explore the difficulty is greyed out, not taken away
 	const study = state.mode === 'study';
 	$('levelBox').classList.toggle('is-off', study);
@@ -2983,6 +3182,28 @@ function renderSegs() {
 	closeHelp();
 	renderDock();
 }
+// World Cities' Size row: the biggest cities only, or more (each size takes in the bigger ones), in the language in use
+function renderSizes() {
+	for (const b of $('sizeSeg').querySelectorAll('button')) {
+		b.textContent = sizeName(Number(b.dataset.v));
+		b.setAttribute('aria-pressed', String(Number(b.dataset.v) === sizeOf(state.region)));
+	}
+}
+if (C)
+	$('sizeSeg').addEventListener('click', (e) => {
+		const b = e.target.closest('button[data-v]');
+		if (!b || Number(b.dataset.v) === sizeOf(state.region)) return;
+		const key = selection(regionOf(state.region), Number(b.dataset.v));
+		guardTest(t('switching_to', { region: regionLabel(key) }), () => {
+			sound.play('mode');
+			state.region = key;
+			store.set('region', key);
+			renderRail();
+			renderSegs();
+			renderBest();
+			startSession();
+		});
+	});
 // The Sound switch (#soundSeg, and M): on or off for every tool on the site (/js/sound.js). Turned on, it says so.
 function setSound(on, say) {
 	if (!window.SiteSound || on === window.SiteSound.on) return;
@@ -3015,7 +3236,7 @@ function renderDock() {
 	$('skipBtn').hidden = study || nav || !!review;
 	$('skipBtn').textContent = state.mode === 'test' ? t('skip') : t('show_me');
 	// World Waters: the Names button names the waters, so it's off in Learn and Test, where they'd be the answers
-	if (W) $('namesBtn').disabled = state.mode !== 'study' && !review;
+	if (W || C) $('namesBtn').disabled = state.mode !== 'study' && !review; // (World Cities: the same, for the cities' names)
 }
 function renderBest() {
 	// Learn and Test: the best here in that mode. Explore: the best test here, so going through the regions shows
@@ -3132,7 +3353,7 @@ $('search').addEventListener('input', () => {
 	// other names for a country count too ("turkey" finds Türkiye)
 	// the names in the language in use count, and the English ones
 	// (World Waters: its waters, by every name that counts as a typed answer)
-	const words = (c) => (W ? S.forms(c) : [nameOf(c), capitalOf(c), c.name, c.capital, ...(c.alts || []), ...(COUNTRY_WORDS[c.id] || [])]);
+	const words = (c) => (W || C ? S.forms(c) : [nameOf(c), capitalOf(c), c.name, c.capital, ...(c.alts || []), ...(COUNTRY_WORDS[c.id] || [])]);
 	const hits = items().filter((c) => words(c).some((s) => norm(s).includes(q)))
 		.sort((a, b) => Number(!norm(itemName(a)).startsWith(q)) - Number(!norm(itemName(b)).startsWith(q)) || itemName(a).localeCompare(itemName(b), locale()))
 		.slice(0, 12);
@@ -3144,11 +3365,12 @@ $('search').addEventListener('input', () => {
 			const a = document.createElement('span');
 			a.textContent = itemName(c);
 			const d = document.createElement('span');
-			d.textContent = W ? t('waters.kind.' + c.k) : capitalOf(c);
+			d.textContent = W ? t('waters.kind.' + c.k) : C ? nameOf(c.country) : capitalOf(c);
 			b.append(a, d);
 			b.addEventListener('click', () => {
 				if (!inScope(c)) {
-					state.region = W ? 'all' : 'world';
+					// (World Cities: every size of the region it is in, or of the world)
+					state.region = W ? 'all' : C ? selection(inRegion(c.country, regionOf(state.region)) ? regionOf(state.region) : 'world', 1) : 'world';
 					store.set('region', state.region);
 					renderRail();
 				}
@@ -3200,6 +3422,15 @@ function helpParts(what) {
 	if (what === 'mode') return ['study', 'practice', 'test'].map((m) => [t('mode_' + m), MODE_HINT[m](), m === state.mode]);
 	if (what === 'format') return ['click', 'type'].map((f) => [$('formatSeg').querySelector(`[data-v="${f}"]`).textContent, FORMAT_HINT[f](), f === state.format]);
 	if (what === 'level') return ['easy', 'hard'].map((l) => [t(l), LEVEL_HINT[state.format][l](), l === state.level]);
+	if (what === 'size') {
+		// each size and how many cities the region has at it, then how the UN counts a city
+		const long = numbers({ notation: 'compact', compactDisplay: 'long' });
+		const here = regionOf(state.region);
+		return [
+			...SIZES.map((s) => [sizeName(s), t('cities.size_part', { n: CITIES.filter((c) => inRegion(c.country, here) && c.p >= s * 1000).length, size: long.format(s * 1e6) }), s === sizeOf(state.region)]),
+			['', t('cities.size_hint'), false],
+		];
+	}
 	return [];
 }
 function closeHelp() {
@@ -3260,7 +3491,7 @@ function setDialog(id) {
 // The keys: the text is a row of "<kbd>key</kbd> what it does" parts joined by " · " (our own markup, from the text table).
 // Images mode is listed here, last; the hint line under the map leaves it out.
 function renderKeys() {
-	const rows = (t('keys') + (window.SiteSound ? ' · ' + t('keys_sound') : '') + (W ? '' : ' · ' + t('keys_images'))).split(/\s*·\s*/).filter(Boolean);
+	const rows = (t('keys') + (window.SiteSound ? ' · ' + t('keys_sound') : '') + (W || C ? '' : ' · ' + t('keys_images'))).split(/\s*·\s*/).filter(Boolean);
 	$('keysList').replaceChildren(...rows.map((html) => {
 		const li = document.createElement('li');
 		li.innerHTML = html;
@@ -3398,7 +3629,7 @@ $('homeLink').addEventListener('click', (e) => {
 // it again; Esc stops it and puts the view back. You can still drag and zoom; clicks don't select
 // anything. Not listed in the key hints.
 function spinKey() {
-	if (W) return; // (it's about the capitals)
+	if (W || C) return; // (it's about the capitals)
 	if (spin.on) {
 		spin.level = (spin.level % 3) + 1;
 		if (spin.paused) pauseSpin(); // faster from a pause starts it again
@@ -3710,6 +3941,7 @@ const VOICE_LOOKUP = new Map();
 function buildVoice() {
 	for (const [k, list] of Object.entries(AREA_WORDS)) for (const w of list) VOICE_LOOKUP.set(voiceForm(w), { area: k });
 	if (W) for (const w of WATERS) for (const f of nameForms(w)) VOICE_LOOKUP.set(voiceForm(f), { water: w.id }); // (voice is English)
+	if (C) for (const c of CITIES) for (const f of cityNames(c)) VOICE_LOOKUP.set(voiceForm(f), { city: c.id });
 	for (const c of COUNTRIES) VOICE_LOOKUP.set(voiceForm(c.name), { country: c.id });
 	for (const [id, list] of Object.entries(COUNTRY_WORDS)) for (const w of list) VOICE_LOOKUP.set(voiceForm(w), { country: id });
 	for (const w of ['globe', 'the globe', '3d', 'three d', 'globe view', 'sphere', 'ball']) VOICE_LOOKUP.set(voiceForm(w), { view: 'globe' });
@@ -3844,16 +4076,17 @@ function voiceDo(cmd, text) {
 	if (cmd.area) {
 		frameArea(cmd.area);
 		what = AREAS[cmd.area].label;
-	} else if (cmd.water) {
-		const w = WATER_BY_ID.get(cmd.water);
+	} else if (cmd.water || cmd.city) {
+		// (a water's or a city's name is the answer in a round: not then)
+		const w = itemById(cmd.water || cmd.city);
 		if (session && !review && state.mode !== 'study') {
 			voiceStatus(t('voice_no_names', { text }), 'bad');
 			return;
 		}
 		state.zoomArea = null;
 		renderZoom();
-		flyTo(camForWater(w));
-		what = waterTitle(w);
+		flyTo(W ? camForWater(w) : camForCity(w));
+		what = itemName(w);
 	} else if (cmd.country) {
 		const c = BY_ID.get(cmd.country);
 		if (S.namesAnswer && session && !review && state.mode !== 'study') {
@@ -3957,7 +4190,7 @@ if (window.ResizeObserver) {
 /* ---------------- boot ---------------- */
 async function boot() {
 	const bar = $('loadBar');
-	const [countries, xlow, language, waters] = await Promise.all([
+	const [countries, xlow, language, waters, cities] = await Promise.all([
 		fetch(DATA + 'countries.json').then((r) => {
 			if (!r.ok) throw new Error('HTTP ' + r.status);
 			return r.json();
@@ -3974,12 +4207,20 @@ async function boot() {
 				return r.json();
 			})
 			: null,
+		// World Cities: its cities
+		C
+			? fetch(CITY_DATA + 'cities.json').then((r) => {
+				if (!r.ok) throw new Error('HTTP ' + r.status);
+				return r.json();
+			})
+			: null,
 	]);
 	bar.value = 0.8;
 	COUNTRIES = countries;
 	for (const c of COUNTRIES) BY_ID.set(c.id, c);
 	useLanguage(language);
 	if (W) useWaters(waters);
+	if (C) useCities(cities);
 	checkAnswer = makeChecker(S, items());
 	namesCredit();
 	language.onChange(onLanguage);
@@ -3995,8 +4236,9 @@ async function boot() {
 		Object.assign(cam, camForBox(SEL_BOX[state.region] || null));
 		state.zoomArea = SEL_BOX[state.region] ? null : 'world';
 	} else {
-		Object.assign(cam, camForBox(AREAS[state.region].box));
-		state.zoomArea = state.region;
+		const here = C ? regionOf(state.region) : state.region;
+		Object.assign(cam, camForBox(AREAS[here].box));
+		state.zoomArea = here;
 	}
 	renderZoom();
 	updateProj();
@@ -4027,6 +4269,7 @@ async function boot() {
 			parseVoice, checkAnswer, free, getSession: () => session, getStudy: () => study, getReview: () => review, setSheet, sheetOpen, setDialog, card, project: (ll) => projectPoint(proj, ll),
 			camForCountry, screen, geoContains, bestFeats, waterAt, WATER, webZoom, getHoverIdx: () => hoverIdx, targetId, S,
 			WATERS, WATER_BY_ID, LAYERS, camForWater, pickWater, bubbles: () => bubbles, openBubble, waterTitle, inScope,
+			CITIES, CITY_BY_ID, camForCity, cityTitle,
 			PINS, iconLL, setPins, removePin, setPinSize, pinRects: () => pinRects, loadPins, landMiddle,
 			pinFromUrl: (url, id) => pinPicture(urlImage(url), id),
 			spin, looping: () => !!raf, getMoving: () => moving,
