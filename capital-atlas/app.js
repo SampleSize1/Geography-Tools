@@ -2750,7 +2750,10 @@ function renderKnow() {
 	const knows = (h) => !!h && (h.length > 2 ? h[2] === 1 : h[0] > h[1]);
 	const n = items().filter((c) => knows(hist[`click:${c.id}`]) || knows(hist[`type:${c.id}`])).length;
 	$('know').textContent = t('progress', { n, m: items().length });   // (always there, from nought up: nothing appears as answers come in)
+	knowNow = { n, m: items().length };
+	streamOut();
 }
+let knowNow = { n: 0, m: 0 };
 // close: right, but misspelled (Easy typing). It turns yellow and scores half a point.
 function gotIt(cur, note, close = false) {
 	session.correct += close ? 0.5 : 1;
@@ -3054,6 +3057,7 @@ function renderStats() {
 	$('sAcc').textContent = s && s.attempts ? Math.round((100 * s.correct) / s.attempts) + '%' : '–';
 	$('sStreak').textContent = s ? s.streak : 0;
 	if (!s) $('sTime').textContent = '0:00';
+	streamOut();
 }
 setInterval(() => {
 	if (session && !session.end && !pendingConfirm) $('sTime').textContent = fmtTime(performance.now() - session.start);
@@ -3595,6 +3599,7 @@ function guardTest(what, action) {
 	const answered = session.total - session.queue.length - 1;
 	$('confirmMsg').textContent = t('confirm_msg', { a: answered, n: session.total, region: regionLabel(), what });
 	pendingConfirm = { action, t0: performance.now() };
+	streamOut();
 	$('confirm').hidden = false;
 	$('confirmNo').focus();
 }
@@ -3607,6 +3612,26 @@ function closeConfirm(go) {
 		setSheet(null);
 		p.action();
 	} else if (session && !session.end) session.start += performance.now() - p.t0;
+	streamOut();
+}
+// Stream mode (public/js/stream.js; on only in a browser where it was turned on at the site's /stream/): the round's
+// numbers for the stream's overlay in OBS, the same ones the 3D atlases send (atlas-engine/atlas.js, streamOut). The
+// clock stands still while a test's "leave this test?" question is open, as the score's own clock does.
+function streamOut() {
+	if (!window.SiteStream || !SiteStream.on()) return;
+	const s = session, test = state.mode === 'test', quiz = !!s && state.mode !== 'study';
+	const answered = s ? s.total - s.queue.length - (s.current ? 1 : 0) : 0, paused = pendingConfirm ? pendingConfirm.t0 : 0;
+	SiteStream.send({
+		tool: S.key,
+		mode: state.mode, set: regionLabel(),
+		done: quiz ? (test ? answered : s.done) : 0, total: quiz ? s.total : 0,
+		accuracy: quiz && s.attempts ? s.correct / s.attempts : null,
+		streak: quiz ? s.streak : 0, top: quiz ? s.top : 0,
+		ms: quiz ? Math.max(0, Math.round((s.end || paused || performance.now()) - s.start)) : 0,
+		running: quiz && !s.end && !paused,
+		finished: !!review, score: review ? review.score : null,
+		know: knowNow,
+	});
 }
 $('confirmYes').addEventListener('click', () => closeConfirm(true));
 $('confirmNo').addEventListener('click', () => closeConfirm(false));

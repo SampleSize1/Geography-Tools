@@ -297,7 +297,27 @@ function recordKnown(target, right) {
 }
 function renderKnow() {
 	const o = state.open, known = o ? saved.get('known', {}) : null;
-	$('know').textContent = o ? t('progress', { n: o.units.filter((u) => known[u.id] === 1).length, m: o.units.length }) : '';
+	knowNow = o ? { n: o.units.filter((u) => known[u.id] === 1).length, m: o.units.length } : { n: 0, m: 0 };
+	$('know').textContent = o ? t('progress', knowNow) : '';
+}
+let knowNow = { n: 0, m: 0 };
+// Stream mode (/js/stream.js; on only in a browser where it was turned on at the site's /stream/): the round's numbers
+// for the stream's overlay in OBS, the same ones the 3D atlases and World Capitals send. Sent after each render (the
+// clock goes on by itself in the overlay; the score's own clock redraws on its own).
+function streamOut() {
+	if (!window.SiteStream || !SiteStream.on()) return;
+	const s = state.session, rv = state.review, o = state.open, quiz = !!s && !!o && state.mode !== 'study';
+	SiteStream.send({
+		tool: 'state-atlas',
+		mode: state.mode, set: o ? countryName(o) : '',
+		done: quiz ? s.total - new Set(s.queue).size : 0, total: quiz ? s.total : 0, // (Learn: the ones settled; Test: the ones answered)
+		accuracy: quiz && s.attempts ? s.correct / s.attempts : null,
+		streak: quiz ? s.streak : 0, top: quiz ? s.top : 0,
+		ms: quiz ? Math.max(0, Math.round(rv ? rv.ms : performance.now() - state.startedAt)) : 0,
+		running: quiz && !rv,
+		finished: !!rv, score: rv ? rv.sum.score : null,
+		know: knowNow,
+	});
 }
 // After any answer: feedback, then the next question or the results
 function afterAnswer(res, pickedName) {
@@ -887,6 +907,7 @@ function render() {
 	renderStats();
 	renderControls();
 	map.invalidate();
+	streamOut();
 }
 setInterval(() => {
 	if (state.session && !state.review) renderStats();
