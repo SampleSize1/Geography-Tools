@@ -6,6 +6,7 @@
 // Test: one go at each unit; a wrong answer shows the right one and moves on.
 // A misspelled typed answer ("close") counts as half a point in both.
 import { judgeAnswer } from './answer.js';
+import { BACK_SOON, BACK_LATER } from '../../../shell/spacing.js';   // (the gaps every tool keeps)
 
 export function shuffled(n, random = Math.random) {
 	const a = Array.from({ length: n }, (_, i) => i);
@@ -40,7 +41,7 @@ export const finished = (s) => s.queue.length === 0;
 
 // Learn, as in the other atlases: a miss is owed two right answers. It comes back a few questions later
 // (BACK_SOON), and once answered right there, once more further on (BACK_LATER). Missed again, it starts over.
-export const BACK_SOON = 3, BACK_LATER = 8;
+export { BACK_SOON, BACK_LATER };
 function settle(s, outcome) {
 	const i = s.queue.shift();
 	if (!s.result.has(i)) s.result.set(i, s.wrongNow && outcome !== 'bad' ? 'bad' : outcome);

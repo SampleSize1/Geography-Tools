@@ -18,6 +18,7 @@ import {
 	geoOrthographic, geoNaturalEarth1, geoPath, geoGraticule10, geoContains, geoBounds, geoCentroid, geoDistance, geoArea, feature,
 } from './geo.js';
 import { norm, subjectFor, makeChecker, flagUrl } from './subjects.js';
+import { BACK_SOON, BACK_LATER } from '../shell/spacing.js';
 import { GLOBE, seaFill, drawGlow, drawShade } from './globe.js';
 import { EN, t, useLanguage, lang, locale, nameOf, capitalOf, placeName, waterName, waterTitle, useWaterList, cityTitle, useCityList, numbers } from './text.js';
 import { GROUPS, subsOf, inSelection, isSelection, nameForms } from './waters.js';
@@ -2738,10 +2739,9 @@ function submitAnswer(text) {
 	}
 	renderStats();
 }
-// Learn: when a country comes back. One that was missed returns a few questions later and is then owed two right
-// answers, the second a good while after the first, so it is remembered and not just repeated. (Counted in
-// questions; near the end of a round there may be fewer left than that.)
-const BACK_SOON = 3, BACK_LATER = 8;
+// Learn: when a country comes back. One that was missed returns BACK_SOON questions later and is then owed two right
+// answers, the second BACK_LATER after the first, so it is remembered and not just repeated (the gaps every tool keeps,
+// shell/spacing.js; counted in questions, and near the end of a round there may be fewer left than that).
 const comeBack = (cur, after) => session.queue.splice(Math.min(after, session.queue.length), 0, cur);
 // "You know 41 of 197", under the tool's name: the countries whose last answer was right, in either kind of question.
 // (History from before the last answer was kept: right more often than wrong.) Nothing to say until there is one.
