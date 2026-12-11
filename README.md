@@ -9,7 +9,7 @@ Made by [@samplesize_1](https://www.instagram.com/samplesize_1/). **Use them at 
 | World Capitals | The capital of every country, on a 3D globe or a flat map | [Open](https://samplesize1.com/tools/capital-atlas/) | [`capital-atlas/`](capital-atlas/) |
 | World Countries | Where every country is, on a 3D globe or a flat map | [Open](https://samplesize1.com/tools/country-atlas/) | [`country-atlas/`](country-atlas/) |
 | World Flags | The flag of every country, and where it is on the map | [Open](https://samplesize1.com/tools/flag-atlas/) | [`flag-atlas/`](flag-atlas/) |
-| World Waters | Every ocean, sea, gulf, strait, lake and river, on a 3D globe or a flat map (first built by [Vad Myro](https://github.com/vadmyro/world-waters)) | [Open](https://samplesize1.com/tools/water-atlas/) | [`water-atlas/`](water-atlas/) |
+| World Waters | Every ocean, sea, gulf, strait, lake and river, on a 3D globe or a flat map (first built by [Vad Myro](https://github.com/vadmyro)) | [Open](https://samplesize1.com/tools/water-atlas/) | [`water-atlas/`](water-atlas/) |
 | World Cities | The world's biggest cities: every city of a million people or more, on a 3D globe or a flat map | [Open](https://samplesize1.com/tools/city-atlas/) | [`city-atlas/`](city-atlas/) |
 | States & Provinces | The states, provinces and regions of every country, one country at a time | [Open](https://samplesize1.com/tools/state-atlas/) | [`state-atlas/`](state-atlas/) |
 

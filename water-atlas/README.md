@@ -4,7 +4,7 @@ Find every ocean, sea, lake and river on a 3D globe or a flat map.
 
 **Use it here: [samplesize1.com/tools/water-atlas](https://samplesize1.com/tools/water-atlas/)**
 
-**In beta.** First built by [Vad Myro](https://github.com/vadmyro/world-waters), who offered it to the site; made part of it by [@samplesize_1](https://www.instagram.com/samplesize_1/), on [World Capitals](../capital-atlas/)' map and code.
+**In beta.** First built by [Vad Myro](https://github.com/vadmyro), who offered it to the site; made part of it by [@samplesize_1](https://www.instagram.com/samplesize_1/), on [World Capitals](../capital-atlas/)' map and code.
 
 ## What it does
 
@@ -34,7 +34,7 @@ This tool is one folder of [Geography Tools](../README.md) and runs on World Cap
 
 ## Licences and credits
 
-- **Code**: MIT, see [LICENSE](../LICENSE). First written by Vad Myro, whose [World Waters](https://github.com/vadmyro/world-waters) this started from.
+- **Code**: MIT, see [LICENSE](../LICENSE). First written by Vad Myro, whose [World Waters](https://github.com/vadmyro) this started from.
 - **Map**: [Natural Earth](https://www.naturalearthdata.com/) 1:50m and 1:10m marine areas, 1:10m rivers, and World Capitals' 1:10m lakes and rivers, public domain. Six straits are drawn by hand where Natural Earth has none or a broken one.
 - **Names in other languages**: Natural Earth (from Wikidata), with some written by hand; sources and licences in [`../capital-atlas/lang/LICENSES.md`](../capital-atlas/lang/LICENSES.md).
 - **d3-geo, d3-array and topojson-client** by Mike Bostock: ISC, see the [licenses](../licenses/) folder.
