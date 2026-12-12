@@ -2008,7 +2008,7 @@ function setHover(hit) {
 /* ---------------- study mode ---------------- */
 let study = null;
 function startStudy(selectId) {
-	const items = scopeCountries().sort((a, b) => itemName(a).localeCompare(itemName(b), locale())); // A to Z in the language in use
+	const items = shuffle(scopeCountries()); // a new order each visit (and each Restart), so the arrows aren't the same walk every time
 	const at = items.findIndex((c) => c.id === selectId);
 	study = { items, index: Math.max(0, at), cleared: false };
 	showStudyItem(false);
