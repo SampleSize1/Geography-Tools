@@ -19,6 +19,7 @@ import {
 } from './geo.js';
 import { norm, subjectFor, makeChecker, flagUrl } from './subjects.js';
 import { BACK_SOON, BACK_LATER } from '../shell/spacing.js';
+import { holdToAdd } from '../shell/hold.js';
 import { GLOBE, seaFill, drawGlow, drawShade } from './globe.js';
 import { EN, t, useLanguage, lang, locale, nameOf, capitalOf, placeName, waterName, waterTitle, useWaterList, cityTitle, useCityList, numbers } from './text.js';
 import { GROUPS, subsOf, inSelection, isSelection, nameForms } from './waters.js';
@@ -141,15 +142,39 @@ const EN_REGION = new Set([...REGIONS, ...SUBREGIONS].map((r) => r.key).concat('
 for (const s of SUBREGIONS) AREAS[s.key] = { label: s.label, box: s.box };
 const ZOOM_KEYS = ['world', 'europe', 'asia', 'north-america', 'south-america', 'africa', 'oceania', 'caribbean', 'middle-east', 'pacific'];
 
+// the regions of a selection of several (below), each on its own
+function partsOf(key) {
+	return String(key).split('+');
+}
+// The list's order: each continent, then its subregions (World Waters: each kind of water, then its parts)
+function listOrder() {
+	return W ? ['all', ...GROUPS.flatMap((g) => [g, ...subsOf(g).map((s) => `${g}.${s}`)])] : REGIONS.flatMap((r) => [r.key, ...SUBREGIONS.filter((s) => s.parent === r.key).map((s) => s.key)]);
+}
+// The one form of a selection of several (above): no part twice, none inside another picked (a subregion of a picked
+// continent, a sea of picked seas), the whole world alone, in the list's order; World Cities' size kept.
+function normRegion(key) {
+	const size = C ? sizeOf(key) : 0;
+	const all = W ? 'all' : 'world';
+	let parts = [...new Set(partsOf(C ? regionOf(key) : key))];
+	if (!parts.length || parts.includes(all)) parts = [all];
+	else {
+		const up = (k) => (W ? (k.includes('.') ? k.split('.')[0] : null) : REGION[k] && REGION[k].parent) || null;
+		const order = listOrder();
+		parts = parts.filter((k) => !parts.includes(up(k) || '')).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+	}
+	return C ? selection(parts.join('+'), size) : parts.join('+');
+}
+
 /* ---------------- state ---------------- */
 const oneOf = (v, list, d) => (list.includes(v) ? v : d);
 const state = {
 	mode: oneOf(store.get('mode', 'study'), ['study', 'practice', 'test'], 'study'),
 	format: oneOf(store.get('format', 'click'), ['click', 'type'], 'click'),
 	// (World Waters: 'all', a kind of water, 'seas', or a kind and its ocean or continent, 'seas.pacific')
-	region: W ? (isSelection(store.get('region', 'all')) ? store.get('region', 'all') : 'all')
-		: C ? (isCitySelection(store.get('region', FIRST), Object.keys(REGION)) ? store.get('region', FIRST) : FIRST) // (World Cities: a region and a size, 'europe.1')
-		: oneOf(store.get('region', 'world'), Object.keys(REGION), 'world'),
+	// (several regions at once: their keys joined by '+', below)
+	region: W ? (String(store.get('region', 'all')).split('+').every(isSelection) ? normRegion(store.get('region', 'all')) : 'all')
+		: C ? (isCitySelection(store.get('region', FIRST), Object.keys(REGION)) ? normRegion(store.get('region', FIRST)) : FIRST) // (World Cities: a region and a size, 'europe.1')
+		: String(store.get('region', 'world')).split('+').every((k) => !!REGION[k]) ? normRegion(store.get('region', 'world')) : 'world',
 	view: oneOf(store.get('view', 'globe'), ['globe', 'map'], 'globe'),
 	level: oneOf(store.get('level', 'easy'), ['easy', 'hard'], 'easy'),
 	clean: false,
@@ -228,9 +253,13 @@ const LOD = { xlow: null, low: null, mid: null, high: null }; // GeoJSON feature
 let META = []; // per feature: { i, id, country, name, of, c, r, area, box }
 
 const inRegion = (c, key) => key === 'world' || c.region === key || (SUB_IDS.has(key) && SUB_IDS.get(key).has(c.id));
+// Several regions at once (picked with Ctrl / ⌘-click, or a press held on a phone): their keys joined by '+', in the
+// list's order ('europe+east-asia'). World Waters' selections the same way ('seas.pacific+lakes'); World Cities' regions
+// before the size ('europe+east-asia.1'). normRegion keeps one form, so that one mix has one name and one best.
+const inRegions = (c, key) => partsOf(key).some((k) => inRegion(c, k));
 // (World Cities: a city is in the selection when its country is in the region and it is as big as the size)
-const cityInScope = (c) => !!c.country && inRegion(c.country, regionOf(state.region)) && bigEnough(c, state.region);
-const inScope = (c) => (W ? inSelection(c, state.region) : C ? cityInScope(c) : inRegion(c, state.region));
+const cityInScope = (c) => !!c.country && inRegions(c.country, regionOf(state.region)) && bigEnough(c, state.region);
+const inScope = (c) => (W ? partsOf(state.region).some((k) => inSelection(c, k)) : C ? cityInScope(c) : inRegions(c, state.region));
 const scopeCountries = () => items().filter(inScope);
 // a region's or zoom area's name, in the language in use (the English label where it has no translation)
 const regionName = (k) => (EN_REGION.has(k) ? t('region.' + k) : (AREAS[k] || REGION[k]).label);
@@ -243,7 +272,7 @@ function selectionName(key) {
 }
 // World Cities' selections: "Europe · 1M+" (the size in the language in use: "10M", "10 Mio.", "1000万")
 const sizeName = (s) => t('cities.size_n', { size: numbers({ notation: 'compact' }).format(s * 1e6) });
-const regionLabel = (k = state.region) => (W ? selectionName(k) : C ? `${regionName(regionOf(k))} · ${sizeName(sizeOf(k))}` : regionName(k));
+const regionLabel = (k = state.region) => (W ? partsOf(k).map(selectionName).join(' + ') : C ? `${partsOf(regionOf(k)).map(regionName).join(' + ')} · ${sizeName(sizeOf(k))}` : partsOf(k).map(regionName).join(' + '));
 
 /* ---------------- typed answers ---------------- */
 // checkAnswer(c, typed, { strict, keepSecret }), made when the countries have loaded (subjects.js)
@@ -462,18 +491,24 @@ function zoomAround(x, y, factor) {
 	invalidate();
 }
 function frameArea(key, ms) {
-	state.zoomArea = key;
+	// (several regions: the box round them, with no zoom chip of its own)
+	state.zoomArea = key.includes('+') ? null : key;
 	renderZoom();
-	flyTo(camForBox(AREAS[key].box), ms);
+	flyTo(camForBox(boxRound(partsOf(key).map((k) => AREAS[k].box))), ms);
 }
 const frameRegion = (ms) => (W ? frameSelection(ms) : frameArea(C ? regionOf(state.region) : state.region, ms));
+// the box round several boxes ([w, s, e, n]; null, the whole world, if any is)
+function boxRound(boxes) {
+	if (!boxes.length || boxes.some((b) => !b)) return null;
+	return [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+}
 // World Waters: a continent's lakes or rivers frame the continent, an ocean's seas the seas themselves, a kind of water
 // the whole world
 function frameSelection(ms) {
-	const s = state.region.split('.')[1];
-	state.zoomArea = s && AREAS[s] ? s : SEL_BOX[state.region] ? null : 'world';
+	const s = state.region.split('.')[1], box = boxRound(partsOf(state.region).map((k) => SEL_BOX[k] || null));
+	state.zoomArea = !state.region.includes('+') && s && AREAS[s] ? s : box ? null : 'world';
 	renderZoom();
-	flyTo(camForBox(SEL_BOX[state.region] || null), ms);
+	flyTo(camForBox(box), ms);
 }
 // Frame one water with some of its surroundings (the coasts and countries around are how you tell where it is)
 function camForWater(w, view = state.view) {
@@ -752,7 +787,7 @@ const typeEasy = () => state.format === 'type' && state.level === 'easy' && stat
 function landColor(m) {
 	if (!m.country) return COL.territory;
 	if (spin.on) return COL.inScope; // the spinning globe shows every country, with no region or results
-	if (C) return inRegion(m.country, regionOf(state.region)) ? COL.inScope : COL.outScope; // (World Cities: the region; the cities carry the results)
+	if (C) return inRegions(m.country, regionOf(state.region)) ? COL.inScope : COL.outScope; // (World Cities: the region; the cities carry the results)
 	if (!inScope(m.country)) return COL.outScope;
 	const st = statusOf(m.id);
 	return st === 'ok' ? COL.okTint : st === 'bad' ? COL.badTint : st === 'close' ? COL.closeTint : COL.inScope;
@@ -840,7 +875,7 @@ function drawWatersBase(ctx, path, p, t0) {
 	// every point once zoomed in to a country or so, unless the map is moving on a slow device
 	waterLevel = watersHigh && p.scale() * DEG >= 14 && !(moving && slowDevice) ? 'high' : 'low';
 	ctx.lineJoin = 'round';
-	const edges = MARINE_GROUPS.has(state.region.split('.')[0]);
+	const edges = partsOf(state.region).some((k) => MARINE_GROUPS.has(k.split('.')[0]));
 	for (const w of LAYERS.marine) {
 		if (!inScope(w) || !onScreen(w, p) || !traceShape(ctx, p, path, shapeOf(w), w)) continue;
 		const fill = waterColor(w);
@@ -3062,76 +3097,120 @@ function renderStats() {
 setInterval(() => {
 	if (session && !session.end && !pendingConfirm) $('sTime').textContent = fmtTime(performance.now() - session.start);
 }, 250);
+// The regions list. A click picks one; Ctrl / ⌘-click, or a press held on a phone, adds one to what is picked or takes it
+// off (shell/hold.js). A continent (World Waters: a kind of water) lists its parts under it while it is open: the arrow
+// beside it opens or closes it without picking it, so parts of several can be picked together. It is open while
+// anything in it is picked, or once its arrow has opened it (railOpen, not saved).
+// the parts a line has in the list (World Waters: only those with waters)
+const railSubs = (k) => (W ? subsOf(k).filter((s) => WATERS.some((w) => inSelection(w, `${k}.${s}`))).map((s) => `${k}.${s}`) : SUBREGIONS.filter((s) => s.parent === k).map((s) => s.key));
+const railUp = (k) => (W ? (k.includes('.') ? k.split('.')[0] : null) : (REGION[k] && REGION[k].parent) || null);
+const pickedParts = () => partsOf(C ? regionOf(state.region) : state.region);
+const railOpen = new Set(pickedParts().map((k) => railUp(k) || k));
+let railKeep = false; // (the next drawing keeps the row where it is: one added, or an arrow pressed)
 function renderRail() {
+	const rail = $('rail'), scroll = rail.scrollLeft, top = rail.scrollTop, keep = railKeep;
+	railKeep = false;
+	const head = document.createElement('div');
+	head.className = 'sec-h rail-head';
 	const title = document.createElement('div');
 	title.className = 'rail-title';
-	title.textContent = t('rail_title');
-	/** @type {HTMLElement[]} */
-	const kids = [title];
-	// (World Cities: each region at the size chosen in the Size row, 'europe.1', and how many cities it has at that size)
-	const button = (r, sub) => {
+	title.textContent = t('rail_pick');
+	const help = document.createElement('button');
+	help.type = 'button';
+	help.className = 'help';
+	help.dataset.help = 'rail';
+	help.textContent = 'i';
+	help.setAttribute('aria-label', t('help_aria'));
+	head.append(title, help);
+	const picked = pickedParts();
+	// a line: its key (World Cities: the region at the size chosen in the Size row, 'europe.1'), and how many it has
+	const button = (k, label, sub) => {
 		const b = document.createElement('button');
-		const key = C ? selection(r.key, sizeOf(state.region)) : r.key;
+		const key = C ? selection(k, sizeOf(state.region)) : k;
 		b.type = 'button';
 		b.dataset.region = key;
 		if (sub) b.className = 'sub';
-		b.setAttribute('aria-pressed', String(state.region === key));
-		const l = document.createElement('span');
-		l.textContent = regionName(r.key);
-		const n = document.createElement('em');
-		n.textContent = String(C ? CITIES.filter((c) => inRegion(c.country, r.key) && bigEnough(c, key)).length : COUNTRIES.filter((c) => inRegion(c, r.key)).length);
-		b.append(l, n);
-		return b;
-	};
-	if (W) kids.push(...waterRail());
-	else {
-		// the chosen continent (or the continent of the chosen subregion) lists its subregions under it
-		const here = C ? regionOf(state.region) : state.region;
-		const open = REGION[here].parent || here;
-		for (const r of REGIONS) {
-			kids.push(button(r, false));
-			if (r.key === open) for (const s of SUBREGIONS) if (s.parent === r.key) kids.push(button(s, true));
-		}
-	}
-	$('rail').replaceChildren(...kids);
-	const rail = $('rail'), sel = rail.querySelector('[aria-pressed="true"]');
-	if (sel && rail.scrollWidth > rail.clientWidth) rail.scrollLeft = Math.max(0, sel.offsetLeft - 24);
-}
-// World Waters' list: all the waters, then each kind of water, biggest first; the chosen kind lists its oceans (or, for
-// lakes and rivers, its continents) under it, as a chosen continent lists its regions
-function waterRail() {
-	const button = (key, label, sub) => {
-		const b = document.createElement('button');
-		b.type = 'button';
-		b.dataset.region = key;
-		if (sub) b.className = 'sub';
-		b.setAttribute('aria-pressed', String(state.region === key));
+		b.setAttribute('aria-pressed', String(picked.includes(k)));
+		if (!sub && !picked.includes(k) && picked.some((p) => railUp(p) === k)) b.classList.add('part'); // (some of its parts are picked)
 		const l = document.createElement('span');
 		l.textContent = label;
 		const n = document.createElement('em');
-		n.textContent = String(WATERS.filter((w) => inSelection(w, key)).length);
+		n.textContent = String(W ? WATERS.filter((w) => inSelection(w, k)).length : C ? CITIES.filter((c) => inRegion(c.country, k) && bigEnough(c, key)).length : COUNTRIES.filter((c) => inRegion(c, k)).length);
 		b.append(l, n);
 		return b;
 	};
-	const open = state.region.split('.')[0];
-	const out = [button('all', t('waters.group.all'), false)];
-	for (const g of GROUPS) {
-		out.push(button(g, t('waters.group.' + g), false));
-		if (g === open) for (const s of subsOf(g)) if (WATERS.some((w) => inSelection(w, `${g}.${s}`))) out.push(button(`${g}.${s}`, partName(g, s), true));
+	/** @type {HTMLElement[]} */
+	const kids = [head];
+	const tops = W ? ['all', ...GROUPS] : REGIONS.map((r) => r.key);
+	const nameOfLine = (k) => (W ? (k === 'all' ? t('waters.group.all') : k.includes('.') ? partName(k.split('.')[0], k.split('.')[1]) : t('waters.group.' + k)) : regionName(k));
+	for (const k of tops) {
+		const subs = railSubs(k), open = subs.length > 0 && railOpen.has(k);
+		const row = document.createElement('div');
+		row.className = 'rhead';
+		row.append(button(k, nameOfLine(k), false));
+		if (subs.length) {
+			const tog = document.createElement('button');
+			tog.type = 'button';
+			tog.className = 'rtog';
+			tog.dataset.tog = k;
+			tog.setAttribute('aria-expanded', String(open));
+			tog.setAttribute('aria-label', t(open ? 'rail_close' : 'rail_open', { region: nameOfLine(k) }));
+			row.append(tog);
+		}
+		kids.push(row);
+		if (open) for (const sk of subs) kids.push(button(sk, nameOfLine(sk), true));
 	}
-	return out;
+	rail.replaceChildren(...kids);
+	rail.scrollTop = top; // (a long list stays where it was scrolled to)
+	const sel = rail.querySelector('[aria-pressed="true"]');
+	if (keep) rail.scrollLeft = scroll;
+	else if (sel && rail.scrollWidth > rail.clientWidth) rail.scrollLeft = Math.max(0, /** @type {HTMLElement} */ (sel).offsetLeft - 24);
 }
-$('rail').addEventListener('click', (e) => {
-	const b = e.target.closest('button[data-region]');
-	if (!b) return;
-	const key = b.dataset.region;
-	guardTest(key === state.region ? t('restarting') : t('switching_to', { region: regionLabel(key) }), () => {
-		state.region = key;
-		store.set('region', key);
+// What picking a line does: alone, it is all that is picked; added, it joins what is picked, or leaves it if it was
+// there. Adding a part of a picked continent takes that part out of it; adding a continent takes in its parts. Taking the
+// last one off goes back to the whole world.
+function pickedWith(key, add) {
+	const all = W ? 'all' : 'world';
+	const k = C ? regionOf(key) : key;
+	const size = C ? sizeOf(state.region) : 0;
+	const make = (parts) => normRegion(C ? selection(parts.join('+'), size) : parts.join('+'));
+	if (!add || k === all) return make([k]);
+	const cur = pickedParts().filter((x) => x !== all), up = railUp(k);
+	let next;
+	if (cur.includes(k)) next = cur.filter((x) => x !== k);
+	else if (up && cur.includes(up)) next = cur.filter((x) => x !== up).concat(railSubs(up).filter((x) => x !== k));
+	else next = cur.filter((x) => railUp(x) !== k).concat(k);
+	return make(next.length ? next : [all]);
+}
+function pickRegion(key, add) {
+	const next = pickedWith(key, add), k = C ? regionOf(key) : key, up = railUp(k);
+	if (!add && !up) railOpen.clear(); // (a continent picked alone is the only one open; a part picked alone leaves the open ones open)
+	railOpen.add(up || k);
+	for (const p of partsOf(C ? regionOf(next) : next)) railOpen.add(railUp(p) || p);
+	guardTest(next === state.region ? t('restarting') : t('switching_to', { region: regionLabel(next) }), () => {
+		state.region = next;
+		store.set('region', next);
+		railKeep = add;
 		renderRail();
 		frameRegion();
 		startSession();
 	});
+}
+const railHold = holdToAdd($('rail'), 'button[data-region]', (el) => pickRegion(el.dataset.region || '', true));
+$('rail').addEventListener('click', (e) => {
+	if (railHold.swallowClick()) return; // (the click at the end of a held press, wherever it lands: it has added already)
+	const tog = e.target.closest('button[data-tog]');
+	if (tog) {
+		const k = tog.dataset.tog;
+		if (railOpen.has(k)) railOpen.delete(k);
+		else railOpen.add(k);
+		railKeep = true;
+		renderRail();
+		return;
+	}
+	const b = e.target.closest('button[data-region]');
+	if (!b) return;
+	pickRegion(b.dataset.region, e.ctrlKey || e.metaKey);
 });
 function renderZoom() {
 	const grid = $('zoomGrid');
@@ -3426,12 +3505,16 @@ function helpParts(what) {
 	if (what === 'mode') return ['study', 'practice', 'test'].map((m) => [t('mode_' + m), MODE_HINT[m](), m === state.mode]);
 	if (what === 'format') return ['click', 'type'].map((f) => [$('formatSeg').querySelector(`[data-v="${f}"]`).textContent, FORMAT_HINT[f](), f === state.format]);
 	if (what === 'level') return ['easy', 'hard'].map((l) => [t(l), LEVEL_HINT[state.format][l](), l === state.level]);
+	if (what === 'rail') {
+		const several = state.region.includes('+');
+		return [[t('rail_one'), t('rail_one_how'), !several], [t('rail_more'), t('rail_more_how'), several]]; // (World Waters' own: waters.rail_one_how…)
+	}
 	if (what === 'size') {
 		// each size and how many cities the region has at it, then how the UN counts a city
 		const long = numbers({ notation: 'compact', compactDisplay: 'long' });
 		const here = regionOf(state.region);
 		return [
-			...SIZES.map((s) => [sizeName(s), t('cities.size_part', { n: CITIES.filter((c) => inRegion(c.country, here) && c.p >= s * 1000).length, size: long.format(s * 1e6) }), s === sizeOf(state.region)]),
+			...SIZES.map((s) => [sizeName(s), t('cities.size_part', { n: CITIES.filter((c) => inRegions(c.country, here) && c.p >= s * 1000).length, size: long.format(s * 1e6) }), s === sizeOf(state.region)]),
 			['', t('cities.size_hint'), false],
 		];
 	}
@@ -3495,7 +3578,8 @@ function setDialog(id) {
 // The keys: the text is a row of "<kbd>key</kbd> what it does" parts joined by " · " (our own markup, from the text table).
 // Images mode is listed here, last; the hint line under the map leaves it out.
 function renderKeys() {
-	const rows = (t('keys') + (window.SiteSound ? ' · ' + t('keys_sound') : '') + (W || C ? '' : ' · ' + t('keys_images'))).split(/\s*·\s*/).filter(Boolean);
+	const ctrl = /Mac/.test(navigator.platform || navigator.userAgent) ? '⌘' : t('key_ctrl'); // (the key that adds a region with a click)
+	const rows = (t('keys') + (window.SiteSound ? ' · ' + t('keys_sound') : '') + ' · ' + t('keys_regions', { ctrl }) + (W || C ? '' : ' · ' + t('keys_images'))).split(/\s*·\s*/).filter(Boolean);
 	$('keysList').replaceChildren(...rows.map((html) => {
 		const li = document.createElement('li');
 		li.innerHTML = html;
@@ -4258,12 +4342,13 @@ async function boot() {
 	setCardSize(shared.get('cardScale', 1), false);
 	resize();
 	if (W) {
-		Object.assign(cam, camForBox(SEL_BOX[state.region] || null));
-		state.zoomArea = SEL_BOX[state.region] ? null : 'world';
+		const box = boxRound(partsOf(state.region).map((k) => SEL_BOX[k] || null));
+		Object.assign(cam, camForBox(box));
+		state.zoomArea = box ? null : 'world';
 	} else {
 		const here = C ? regionOf(state.region) : state.region;
-		Object.assign(cam, camForBox(AREAS[here].box));
-		state.zoomArea = here;
+		Object.assign(cam, camForBox(boxRound(partsOf(here).map((k) => AREAS[k].box))));
+		state.zoomArea = here.includes('+') ? null : here;
 	}
 	renderZoom();
 	updateProj();

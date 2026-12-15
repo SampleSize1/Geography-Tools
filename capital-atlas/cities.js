@@ -8,7 +8,8 @@
 
 /* ---------------- selections ---------------- */
 // A selection is one of World Capitals' regions and the least size, in millions of people: 'world.10', 'europe.1',
-// 'east-asia.5'. Each size takes in the bigger ones (the Size row: the biggest only, or more).
+// 'east-asia.5'. Each size takes in the bigger ones (the Size row: the biggest only, or more). Several regions are
+// joined by '+' before the size: 'europe+east-asia.1'.
 export const SIZES = [10, 5, 2, 1];
 export const FIRST = 'world.10'; // the world's biggest cities: where a first visit starts
 /** @param {string} key */
@@ -20,7 +21,7 @@ export const selection = (region, size) => `${region}.${size}`;
 /** @param {string} key @param {string[]} regions the region keys there are */
 export function isSelection(key, regions) {
 	const [r, s, more] = String(key).split('.');
-	return !more && regions.includes(r) && SIZES.includes(Number(s));
+	return !more && r.split('+').every((k) => regions.includes(k)) && SIZES.includes(Number(s));
 }
 /** big enough for a selection's size @param {any} c @param {string} key */
 export const bigEnough = (c, key) => c.p >= sizeOf(key) * 1000;
