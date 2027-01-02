@@ -96,6 +96,17 @@ body {
 .prompt.is-ok { border-color: var(--ok); }
 .prompt.is-bad { border-color: var(--bad); }
 .prompt.is-reveal .eyebrow { color: var(--bad); }
+/* The 3D atlases' star (atlas.js, starBtn): in the card's top corner, level with its first line, while the card shows a
+   piece by name. An outline, quiet until hovered; starred, filled in the card's own light text colour. It sits in the
+   card's own padding, so the line beside it keeps its width and nothing moves as it comes and goes. */
+.pstar { position: absolute; top: 1px; inset-inline-end: 1px; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; background: none; border: 0; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.pstar[hidden] { display: none; }
+.pstar svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+@media (hover: hover) { .pstar:hover { color: var(--fg); background: rgba(255, 255, 255, 0.06); } }   /* (not on a touch screen, where a tap would leave it so) */
+.pstar.on { color: var(--fg); }
+.pstar.on svg { fill: currentColor; }
+.pstar:focus-visible { outline: 2px solid var(--scan); outline-offset: 1px; }
+body.clean .pstar { display: none; }
 /* The name's options (Preferences): its size, its place (at the top or under the model) and its style: in a card, or
    straight on the model with no card ("Gradient": body.name-flat, see .card-fade). Saved for every 3D atlas (the map tools save theirs apart). */
 body { --card-soft: calc(0.5 + 0.5 * var(--card-scale, 1)); }   /* (the card's small print grows half as fast as the name) */
@@ -242,13 +253,13 @@ body.clean .res-actions, body.clean .rhint { display: none; }
 .rail .rtog:hover { color: var(--fg); }
 .rail button.part:not([aria-pressed="true"]) { border-color: rgba(111, 208, 232, 0.28); border-style: dashed; }
 .rail button.part:not([aria-pressed="true"]) em { color: var(--scan); }
-/* a regions list's own last line, apart from the regions (the 3D atlases' Due for review): under a line, on the card's
-   own colour made solid, kept in sight at the foot of the card when the list scrolls; written like a region, its count a
-   blue pill while anything is due; picked, it is outlined like a region. (On a phone: below) */
+/* a regions list's own last line, apart from the regions (the 3D atlases' Starred): under a line, on the card's own
+   colour made solid, kept in sight at the foot of the card when the list scrolls; written like a region, its count a
+   blue pill while anything is starred; picked, it is outlined like a region. (On a phone: below) */
 .rail-review { position: sticky; bottom: -10px; margin: 6px -8px -10px; padding: 7px 8px 10px; border-top: 1px solid var(--line-strong); background: #0d141b; border-radius: 0 0 var(--r) var(--r); }
-.rail .rg-due { width: 100%; }
-.rail .rg-due em { padding: 1px 7px; border-radius: 999px; }
-.rail .rg-due.has-due em { background: rgba(111, 208, 232, 0.16); color: var(--scan); font-weight: 600; }
+.rail .rg-star { width: 100%; }
+.rail .rg-star em { padding: 1px 7px; border-radius: 999px; }
+.rail .rg-star.has-star em { background: rgba(111, 208, 232, 0.16); color: var(--scan); font-weight: 600; }
 
 /* (desktop: the columns either side run down past the row of buttons under the model, to the bottom of the window:
    more room for the region list and the settings, and their height doesn't depend on what that row holds) */
@@ -490,8 +501,8 @@ body.clean #cleanExit { display: inline-block; opacity: .55; }
   .rail .sb { padding: 6px 10px; font-size: 12.5px; border-style: dashed; }
   /* (the list's own last line is the row's first chip: the end of a scrolling row is out of sight) */
   .rail-review { display: contents; }
-  .rail .rg-due { order: -1; width: auto; margin-inline-end: 4px; }
-  .rail .rg-due em { padding: 0 6px; }
+  .rail .rg-star { order: -1; width: auto; margin-inline-end: 4px; }
+  .rail .rg-star em { padding: 0 6px; }
   .dock { grid-column: 1; grid-row: 6; }
   .dock .btn { padding: 9px 12px; }
   #settingsBtn, #viewBtn { display: inline-block; }
